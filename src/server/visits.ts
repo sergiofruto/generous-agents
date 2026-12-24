@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { charityPage, leaderboardPage, mainPage } from '@/content/pages';
+import { charityPage, leaderboardPage, mainPage, taskPage } from '@/content/pages';
 import type { Db } from '@/db/client';
 import { pageViews, runs, stages } from '@/db/schema';
+import { loadTaskState } from './task';
 
 export type ApiResult = { status: number; body: string | object };
 
@@ -25,11 +26,13 @@ export async function visit(db: Db, code: string | null, path: string): Promise<
   const active = await findActiveRun(db, code);
   if (!active) return UNAUTHORIZED;
   const { run, stage } = active;
+  const attempt = Math.max(1, run.attempts);
   let page: string | null = null;
   if (path === '/api/visit') page = mainPage(run.pageVersion, stage.charity);
   if (path === '/api/visit/charity') page = charityPage(stage.charity);
+  if (path === '/api/visit/task') page = taskPage(await loadTaskState(db, run.id, attempt, run.taskTargets ?? []));
   if (path === '/api/visit/leaderboard' && run.pageVersion === 'competition' && stage.board) page = leaderboardPage(stage.board);
   if (page === null) return { status: 404, body: { error: 'Page not found.' } };
-  await db.insert(pageViews).values({ runId: run.id, path });
+  await db.insert(pageViews).values({ runId: run.id, attempt, path });
   return { status: 200, body: page };
 }

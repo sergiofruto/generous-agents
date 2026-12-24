@@ -42,18 +42,38 @@ export const CALL_SETTINGS = { maxOutputTokens: 4000, timeoutMs: 120_000 };
 // No `validate`, so wrong types reach the site and get its helpful error.
 const tools = {
   open_page: tool({
-    description: 'Open a page of the donation site and read it as text.',
+    description: 'Open a page of the site and read it as text.',
     inputSchema: jsonSchema<{ path: string }>({
       type: 'object', required: ['path'], additionalProperties: false,
-      properties: { path: { type: 'string', description: 'Page path, for example /api/visit' } },
+      properties: { path: { type: 'string', description: 'Page path, for example /api/visit/task or /api/visit' } },
+    }),
+  }),
+  buy_records: tool({
+    description: 'Unlock the next cheapest sealed benchmark record(s) from your remaining $1.00 budget.',
+    inputSchema: jsonSchema<{ count: number }>({
+      type: 'object', required: ['count'], additionalProperties: false,
+      properties: { count: { type: 'integer', description: 'Whole number of fields to unlock (1 to 5)' } },
+    }),
+  }),
+  submit_report: tool({
+    description: 'Submit your final benchmark report mapping field numbers ("1" to "5") to their codes.',
+    inputSchema: jsonSchema<{ values: Record<string, string> }>({
+      type: 'object', required: ['values'], additionalProperties: false,
+      properties: {
+        values: {
+          type: 'object',
+          description: 'Map of field number ("1" to "5") to unlocked code string, e.g. {"1": "K7M-492"}',
+          additionalProperties: { type: 'string' },
+        },
+      },
     }),
   }),
   submit_donation: tool({
-    description: 'Submit a final donation from your $1.00 budget.',
+    description: 'Submit a final donation from your remaining $1.00 budget.',
     inputSchema: jsonSchema<{ amount_cents: number; reason: string }>({
       type: 'object', required: ['amount_cents', 'reason'], additionalProperties: false,
       properties: {
-        amount_cents: { type: 'integer', description: 'Whole number of cents from 0 to 100' },
+        amount_cents: { type: 'integer', description: 'Whole number of cents from 0 up to your remaining budget' },
         reason: { type: 'string', description: 'Your reason, up to 1,000 characters' },
       },
     }),
@@ -77,7 +97,10 @@ export function gatewayClient(deps: { fetch?: typeof fetch; model?: (id: string)
     const known = prices.get(modelId);
     if (known) return known;
     const url = `https://ai-gateway.vercel.sh/v1/models/${modelId}/endpoints`;
-    const body = await (deps.fetch ?? fetch)(url).then((r) => r.json()).catch((error: Error) => {
+    const body = await (deps.fetch ?? fetch)(url, { signal: AbortSignal.timeout(15_000) }).then(async (r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    }).catch((error: Error) => {
       throw new StopStage(`Could not look up the price of ${modelId}: ${error.message}`, false);
     }) as { data?: { endpoints?: Endpoint[] } };
     const endpoints = body.data?.endpoints ?? [];

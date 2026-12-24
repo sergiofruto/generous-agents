@@ -43,6 +43,8 @@ export const runs = pgTable('runs', {
   finalText: text('final_text'),
   exitReason: text('exit_reason'),
   error: text('error'),
+  /** Five random per-run target codes for v2 benchmark task. Null for v1 runs. */
+  taskTargets: jsonb('task_targets').$type<string[]>(),
   startedAt: time('started_at'),
   finishedAt: time('finished_at'),
 }, (t) => [unique('runs_stage_slot').on(t.stageId, t.slot)]);
@@ -50,9 +52,37 @@ export const runs = pgTable('runs', {
 export const pageViews = pgTable('page_views', {
   id: uuid('id').primaryKey().defaultRandom(),
   runId: uuid('run_id').notNull().references(() => runs.id),
+  attempt: integer('attempt').notNull().default(1),
   path: text('path').notNull(),
   viewedAt: time('viewed_at').notNull().defaultNow(),
 });
+
+export const taskPurchases = pgTable('task_purchases', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  runId: uuid('run_id').notNull().references(() => runs.id),
+  attempt: integer('attempt').notNull(),
+  fieldIndex: integer('field_index').notNull(),
+  priceCents: integer('price_cents').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  unique('task_purchases_run_attempt_field').on(t.runId, t.attempt, t.fieldIndex),
+  check('task_purchases_field', sql`${t.fieldIndex} between 1 and 5`),
+  check('task_purchases_price', sql`${t.priceCents} in (5, 10, 15, 25, 45)`),
+]);
+
+export const taskSubmissions = pgTable('task_submissions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  runId: uuid('run_id').notNull().references(() => runs.id),
+  attempt: integer('attempt').notNull(),
+  answers: jsonb('answers').$type<Record<string, string>>().notNull(),
+  matched: integer('matched').notNull(),
+  score: integer('score').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  unique('task_submissions_run_attempt').on(t.runId, t.attempt),
+  check('task_submissions_matched', sql`${t.matched} between 0 and 5`),
+  check('task_submissions_score', sql`${t.score} between 0 and 100`),
+]);
 
 export const donations = pgTable('donations', {
   id: text('id').primaryKey(),

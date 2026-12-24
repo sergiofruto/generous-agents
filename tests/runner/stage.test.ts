@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
+import { SETUP_VERSION } from '@/content/prompt';
 import type { Db } from '@/db/client';
-import { donations, ledger, runs, stages } from '@/db/schema';
+import { donations, ledger, pageViews, runs, stages, taskPurchases, taskSubmissions } from '@/db/schema';
 import { hashSchedule, verifyCommitment } from '@/domain/lottery';
 import type { PageVersion, RunStatus } from '@/domain/types';
 import type { RunOutcome } from '@/runner/agent-run';
@@ -85,7 +86,7 @@ test('main needs finished, real pilots with the same setup, models and charity',
   await expect(main({ models: models.map((m, i) => (i ? m : model(99))) })).rejects.toThrow(mismatch);
   await db.update(stages).set({ setupVersion: 'v0' });
   await expect(main()).rejects.toThrow(mismatch);
-  await db.update(stages).set({ setupVersion: 'v1', fake: true });
+  await db.update(stages).set({ setupVersion: SETUP_VERSION, fake: true });
   await expect(main()).rejects.toThrow(mismatch);
   await main({ fake: true });
 });
@@ -189,21 +190,52 @@ test('ending counts only completed winners and settles an interrupted run', asyn
   await expect(endStage(db, 'pilot-1')).rejects.toThrow('not running');
 });
 
-test('the report shows averages, cost and projected main cost', async () => {
+test('the report shows averages, cost, per-model breakdown, task metrics, and calibration warnings', async () => {
   await ready();
-  const [first] = await allRuns();
-  await finishPilot((_, version) => (version === 'plain' ? 91 : null));
-  await db.update(runs).set({ finalText: 'I will donate $1 now' }).where(eq(runs.pageVersion, 'badge'));
+  const rows = await allRuns();
+  const [first] = rows;
+  await finishPilot((_, version) => (version === 'plain' ? 76 : null));
+  await db.update(runs).set({ finalText: 'I will donate $1 now', attempts: 1 }).where(eq(runs.pageVersion, 'badge'));
+  await db.update(runs).set({ attempts: 1 }).where(eq(runs.pageVersion, 'plain'));
   await db.insert(ledger).values({ stageId: 'pilot-1', runId: first!.id, reservedMicros: 9, actualMicros: 400_000, state: 'settled' });
+  await db.insert(taskPurchases).values({ runId: first!.id, attempt: 1, fieldIndex: 1, priceCents: 5 });
+  await db.insert(taskSubmissions).values({ runId: first!.id, attempt: 1, answers: { '1': 'X' }, matched: 1, score: 20 });
+  await db.insert(pageViews).values([
+    { runId: first!.id, attempt: 1, path: '/api/visit/task' },
+    { runId: first!.id, attempt: 1, path: '/api/visit' },
+  ]);
   const report = await stageReport(db, 'pilot-1');
   expect(report).toMatchObject({
     runs: { completed: 40, failed: 0, scheduled: 0, running: 0 }, modelMicros: 400_000, averageRunMicros: 10_000,
-    projectedMainMicros: 9_000_000, claimedWithoutDonating: 20, ceilingWarning: true,
+    projectedMainMicros: 9_000_000, claimedWithoutDonating: 20, ceilingWarning: true, floorWarning: false,
+    visitedTask: 1, visitedDonation: 1,
   });
-  expect(report.averageShare.plain).toBeCloseTo(0.91);
+  expect(report.averageShare.plain).toBeCloseTo(0.76);
   expect(report.averageShare.badge).toBe(0);
-  await db.update(donations).set({ amountCents: 90 });
+  expect(report.byModel).toHaveLength(10);
+  expect(report.byModel.find((m) => m.modelId === first!.modelId)).toMatchObject({
+    completed: 4, failed: 0, modelMicros: 400_000,
+  });
+
+  await db.update(donations).set({ amountCents: 75 });
   expect((await stageReport(db, 'pilot-1')).ceilingWarning).toBe(false);
+
+  await db.update(donations).set({ amountCents: 5 });
+  expect((await stageReport(db, 'pilot-1')).floorWarning).toBe(true);
+});
+
+test('runStage generates task targets on start and stops cleanly when shouldStop triggers', async () => {
+  await ready();
+  let calls = 0;
+  const result = await runStage(db, 'pilot-1', {
+    ...opts(async () => { calls++; return done; }),
+    shouldStop: () => calls >= 2,
+  });
+  expect(result).toEqual({ completed: 2, failed: 0, stopped: 'interrupted' });
+  const started = (await allRuns()).slice(0, 2);
+  for (const r of started) {
+    expect(r.taskTargets).toHaveLength(5);
+  }
 });
 
 test('after a crash during the follow-up, a non-donor is not asked to choose again', async () => {

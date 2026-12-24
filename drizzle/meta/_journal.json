@@ -15,6 +15,13 @@
       "when": 1798141477176,
       "tag": "0001_review_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798143901925,
+      "tag": "0002_v2_shared_budget",
+      "breakpoints": true
     }
   ]
 }

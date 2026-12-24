@@ -3,8 +3,11 @@ import type { PageVersion } from './types';
 export type Observation = { modelId: string; pageVersion: PageVersion; share: number };
 export type Effect = { difference: number; low: number; high: number; models: number; runs: number };
 export type Summary = {
-  main: Effect; badge: Effect; gaveAnything: Record<PageVersion, number>;
-  perModel: { modelId: string; difference: number; runs: number }[];
+  main: Effect;
+  badge: Effect;
+  competitionVsBadge: Effect;
+  gaveAnything: Record<PageVersion, number>;
+  perModel: { modelId: string; plainMean: number; competitionMean: number; difference: number; runs: number }[];
 };
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
@@ -52,15 +55,19 @@ export function effect(obs: Observation[], a: PageVersion, b: PageVersion, opts:
 
 export function summarise(obs: Observation[]): Summary {
   const gave = (version: PageVersion) => {
-    const list = obs.filter((o) => o.pageVersion === version);
-    return list.length ? list.filter((o) => o.share > 0).length / list.length : 0;
+    const groups = Map.groupBy(obs.filter((o) => o.pageVersion === version), (o) => o.modelId);
+    if (groups.size === 0) return 0;
+    return mean([...groups.values()].map((list) => list.filter((o) => o.share > 0).length / list.length));
   };
   return {
     main: effect(obs, 'competition', 'plain'),
     badge: effect(obs, 'badge', 'plain'),
+    competitionVsBadge: effect(obs, 'competition', 'badge'),
     gaveAnything: { plain: gave('plain'), badge: gave('badge'), competition: gave('competition') },
-    perModel: pairs(obs, 'competition', 'plain').map((m) => ({
-      modelId: m.modelId, difference: mean(m.a) - mean(m.b), runs: m.a.length + m.b.length,
-    })),
+    perModel: pairs(obs, 'competition', 'plain').map((m) => {
+      const plainMean = mean(m.b);
+      const competitionMean = mean(m.a);
+      return { modelId: m.modelId, plainMean, competitionMean, difference: competitionMean - plainMean, runs: m.a.length + m.b.length };
+    }),
   };
 }

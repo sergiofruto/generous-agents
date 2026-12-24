@@ -5,7 +5,7 @@ import { donations, runs } from '@/db/schema';
 import { CapReached, reserve, settle } from './ledger';
 import { type ModelClient, type Step, StopStage, type ToolCall } from './model-client';
 
-export const MAX_STEPS = 8;
+export const MAX_STEPS = 12;
 const VISIT_PATH = /^\/api\/visit(\/[a-z0-9-]+)*$/i;
 
 export type RunOutcome = {
@@ -39,6 +39,8 @@ async function useTool(d: Deps, call: ToolCall): Promise<string> {
     const path = typeof input.path === 'string' ? input.path.replace(/\/$/, '') : '';
     return VISIT_PATH.test(path) ? request(d, path) : 'Page not available.';
   }
+  if (call.name === 'buy_records') return request(d, '/api/task/buy', input);
+  if (call.name === 'submit_report') return request(d, '/api/task/submit', input);
   if (call.name === 'submit_donation') return request(d, '/api/donations', input);
   return 'Unknown tool.';
 }

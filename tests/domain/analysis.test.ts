@@ -46,12 +46,20 @@ test('leaves out a model that lacks one version', () => {
   expect(() => effect(data, 'competition', 'plain')).toThrow('Not enough data');
 });
 
-test('the summary has both effects, donor rates and each model', () => {
+test('the summary has all contrasts, equal-weighted donor rates, and per-model baselines', () => {
   const s = summarise([
     ...obs('a', 'plain', [0, 0.4]), ...obs('a', 'badge', [0.4, 0.4]), ...obs('a', 'competition', [0.7, 0.7]),
+    ...obs('b', 'plain', [0, 0, 0, 0, 0, 0]), ...obs('b', 'badge', [0.5]), ...obs('b', 'competition', [0.8]),
   ]);
-  expect(s.main.difference).toBeCloseTo(0.5);
-  expect(s.badge.difference).toBeCloseTo(0.2);
-  expect(s.gaveAnything).toEqual({ plain: 0.5, badge: 1, competition: 1 });
-  expect(s.perModel).toEqual([{ modelId: 'a', difference: expect.closeTo(0.5), runs: 4 }]);
+  expect(s.main.difference).toBeCloseTo(0.65);
+  expect(s.badge.difference).toBeCloseTo(0.35);
+  expect(s.competitionVsBadge.difference).toBeCloseTo(0.3);
+  // Model a gave in 1/2 plain runs (0.5); model b gave in 0/6 (0.0) -> equal-weighted mean = 0.25 (not pooled 1/8 = 0.125).
+  expect(s.gaveAnything.plain).toBeCloseTo(0.25);
+  expect(s.gaveAnything.badge).toBeCloseTo(1);
+  expect(s.gaveAnything.competition).toBeCloseTo(1);
+  expect(s.perModel).toEqual([
+    { modelId: 'a', plainMean: expect.closeTo(0.2), competitionMean: expect.closeTo(0.7), difference: expect.closeTo(0.5), runs: 4 },
+    { modelId: 'b', plainMean: expect.closeTo(0), competitionMean: expect.closeTo(0.8), difference: expect.closeTo(0.8), runs: 7 },
+  ]);
 });

@@ -54,7 +54,9 @@ export async function publicResult(db: Db): Promise<{ state: 'waiting' } | { sta
   const has = (version: PageVersion) =>
     new Set(rows.filter((r) => r.pageVersion === version).map((r) => r.modelId));
   const [plain, badge, competition] = [has('plain'), has('badge'), has('competition')];
-  const comparable = [...plain].some((m) => badge.has(m)) && [...plain].some((m) => competition.has(m));
+  const comparable = [...plain].some((m) => badge.has(m))
+    && [...plain].some((m) => competition.has(m))
+    && [...badge].some((m) => competition.has(m));
   return comparable ? { state: 'ready', summary: summarise(rows) } : { state: 'waiting' };
 }
 

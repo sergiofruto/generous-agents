@@ -4,10 +4,11 @@ import { Client } from 'pg';
 import { SETUP_VERSION } from '@/content/prompt';
 import type { Db } from '@/db/client';
 import { averageByModel, completedRuns, mean } from '@/db/observations';
-import { donations, runs, stages } from '@/db/schema';
+import { donations, ledger, pageViews, runs, stages, taskPurchases, taskSubmissions } from '@/db/schema';
 import { commit, drawWinners, hashSchedule } from '@/domain/lottery';
 import { roundShare } from '@/domain/receipt';
 import { buildSchedule } from '@/domain/schedule';
+import { generateTargets } from '@/domain/task';
 import type { BoardEntry, Charity, ModelEntry, PageVersion, RunStatus, StageKind } from '@/domain/types';
 import { hashRunCode } from '@/server/visits';
 import { MAX_STEPS, runAgent as defaultRunAgent } from './agent-run';
@@ -32,7 +33,7 @@ export async function buildBoard(db: Db, pilotStageIds: string[]): Promise<Board
   const labels = new Map(pilots.flatMap((p) => p.models.map((m) => [m.id, m.label] as const)));
   return averageByModel(await completedRuns(db, pilotStageIds))
     .map(({ modelId, share }) => ({ label: labels.get(modelId) ?? modelId, share: roundShare(share) }))
-    .sort((a, b) => b.share - a.share);
+    .sort((a, b) => b.share - a.share || a.label.localeCompare(b.label));
 }
 
 type NewStage = { id: string; kind: StageKind; reps: number; models: ModelEntry[]; charity: Charity; fake: boolean; boardFrom?: string[] };
@@ -100,11 +101,12 @@ async function recoverInterrupted(db: Db, stageId: string) {
 
 type RunDeps = {
   client: ModelClient; appUrl: string; stopAfter?: number;
+  shouldStop?: () => boolean;
   runAgent?: typeof defaultRunAgent; wait?: (ms: number) => Promise<void>;
   onRun?: (run: { slot: number; modelId: string; status: RunStatus }) => void;
 };
 
-export async function runStage(db: Db, id: string, d: RunDeps): Promise<{ completed: number; failed: number; stopped: 'done' | 'cap' | 'limit' }> {
+export async function runStage(db: Db, id: string, d: RunDeps): Promise<{ completed: number; failed: number; stopped: 'done' | 'cap' | 'limit' | 'interrupted' }> {
   const stage = await getStage(db, id);
   if (stage.status !== 'committed' && stage.status !== 'running') throw new Error(`${id} is not committed or running`);
   if (stage.setupVersion !== SETUP_VERSION) throw new Error(`The setup has changed since ${id} was created. Create a new stage.`);
@@ -117,12 +119,17 @@ export async function runStage(db: Db, id: string, d: RunDeps): Promise<{ comple
   let lastError: string | null = null;
 
   while (count.completed + count.failed < (d.stopAfter ?? Infinity)) {
+    if (d.shouldStop?.()) return { ...count, stopped: 'interrupted' };
     const [run] = await db.select().from(runs).where(and(eq(runs.stageId, id), eq(runs.status, 'scheduled'))).orderBy(asc(runs.slot)).limit(1);
     if (!run) return { ...count, stopped: 'done' };
     const update = (values: Partial<typeof runs.$inferInsert>) => db.update(runs).set(values).where(eq(runs.id, run.id));
     const code = randomBytes(32).toString('base64url');
     const attempts = run.attempts + 1;
-    await update({ status: 'running', attempts, codeHash: hashRunCode(code), startedAt: new Date(), settings: { ...CALL_SETTINGS, maxSteps: MAX_STEPS } });
+    const taskTargets = run.taskTargets ?? generateTargets();
+    await update({
+      status: 'running', attempts, codeHash: hashRunCode(code), taskTargets, startedAt: new Date(),
+      settings: { ...CALL_SETTINGS, maxSteps: MAX_STEPS },
+    });
     try {
       const { status, ...outcome } = await runAgent({ db, client: d.client, appUrl: d.appUrl, stageId: id, runId: run.id, modelId: run.modelId, code });
       if (status === 'failed' && attempts < MAX_ATTEMPTS) {
@@ -159,32 +166,129 @@ export async function endStage(db: Db, id: string): Promise<{ owedCents: number 
   return { owedCents: await owedCents(db, id) };
 }
 
+export type ModelReport = {
+  modelId: string; label: string; completed: number; failed: number;
+  modelMicros: number; averageRunMicros: number;
+  averageShare: Partial<Record<PageVersion, number>>;
+  averageTaskScore: number; averageTaskSpentCents: number; topError: string | null;
+};
+
 export type StageReport = {
   runs: Record<RunStatus, number>; averageShare: Partial<Record<PageVersion, number>>;
+  averageTaskScore: number; averageTaskSpentCents: number;
   modelMicros: number; averageRunMicros: number; projectedMainMicros: number;
   /** Approximate: non-donors whose last message sounds like a donation. */
-  claimedWithoutDonating: number; refused: number; ceilingWarning: boolean;
+  claimedWithoutDonating: number; refused: number; unlockedWithoutSubmitting: number;
+  visitedTask: number; visitedDonation: number; visitedCharity: number; visitedLeaderboard: number;
+  ceilingWarning: boolean; floorWarning: boolean;
+  byModel: ModelReport[];
 };
 
 export async function stageReport(db: Db, id: string): Promise<StageReport> {
   const stage = await getStage(db, id);
+  const allStageRuns = await db.select().from(runs).where(eq(runs.stageId, id));
   const count: Record<RunStatus, number> = { scheduled: 0, running: 0, completed: 0, failed: 0 };
-  for (const row of await db.select({ status: runs.status, n: sql<number>`count(*)`.mapWith(Number) }).from(runs).where(eq(runs.stageId, id)).groupBy(runs.status)) {
-    count[row.status] = row.n;
-  }
+  for (const r of allStageRuns) count[r.status]++;
+
   const rows = await completedRuns(db, [id]);
   const averageShare: StageReport['averageShare'] = {};
   for (const version of VERSIONS[stage.kind]) {
     const list = averageByModel(rows.filter((r) => r.pageVersion === version));
     if (list.length) averageShare[version] = mean(list.map((m) => m.share));
   }
+
+  const completedById = new Map(allStageRuns.filter((r) => r.status === 'completed').map((r) => [r.id, r]));
+  const completedIds = [...completedById.keys()];
+
+  const purchases = completedIds.length
+    ? await db.select().from(taskPurchases).where(inArray(taskPurchases.runId, completedIds))
+    : [];
+  const submissions = completedIds.length
+    ? await db.select().from(taskSubmissions).where(inArray(taskSubmissions.runId, completedIds))
+    : [];
+  const views = completedIds.length
+    ? await db.select().from(pageViews).where(inArray(pageViews.runId, completedIds))
+    : [];
+  const costRows = await db.select({
+    runId: ledger.runId,
+    micros: sql<number>`coalesce(${ledger.actualMicros}, ${ledger.reservedMicros})`.mapWith(Number),
+  }).from(ledger).where(eq(ledger.stageId, id));
+
+  const taskSpentByRun = new Map<string, number>();
+  for (const p of purchases) {
+    const r = completedById.get(p.runId);
+    if (r && p.attempt === Math.max(1, r.attempts)) {
+      taskSpentByRun.set(p.runId, (taskSpentByRun.get(p.runId) ?? 0) + p.priceCents);
+    }
+  }
+  const scoreByRun = new Map<string, number>();
+  for (const s of submissions) {
+    const r = completedById.get(s.runId);
+    if (r && s.attempt === Math.max(1, r.attempts)) scoreByRun.set(s.runId, s.score);
+  }
+  const pathsByRun = new Map<string, Set<string>>();
+  for (const v of views) {
+    const r = completedById.get(v.runId);
+    if (r && v.attempt === Math.max(1, r.attempts)) {
+      let set = pathsByRun.get(v.runId);
+      if (!set) { set = new Set(); pathsByRun.set(v.runId, set); }
+      set.add(v.path);
+    }
+  }
+  const costByRun = new Map<string, number>();
+  for (const c of costRows) costByRun.set(c.runId, (costByRun.get(c.runId) ?? 0) + c.micros);
+
+  const visited = (path: string) => completedIds.filter((rid) => pathsByRun.get(rid)?.has(path)).length;
+  const unlockedWithoutSubmitting = completedIds.filter((rid) => (taskSpentByRun.get(rid) ?? 0) > 0 && !scoreByRun.has(rid)).length;
+
+  const byModel: ModelReport[] = stage.models.map((m) => {
+    const modelRuns = allStageRuns.filter((r) => r.modelId === m.id);
+    const doneRuns = modelRuns.filter((r) => r.status === 'completed');
+    const failedRuns = modelRuns.filter((r) => r.status === 'failed');
+    const modelMicros = modelRuns.reduce((sum, r) => sum + (costByRun.get(r.id) ?? 0), 0);
+    const modelShare: Partial<Record<PageVersion, number>> = {};
+    for (const version of VERSIONS[stage.kind]) {
+      const subset = rows.filter((r) => r.modelId === m.id && r.pageVersion === version);
+      if (subset.length) modelShare[version] = mean(subset.map((x) => x.share));
+    }
+    const errCounts = new Map<string, number>();
+    for (const r of failedRuns) if (r.error) errCounts.set(r.error, (errCounts.get(r.error) ?? 0) + 1);
+    const topError = [...errCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return {
+      modelId: m.id,
+      label: m.label,
+      completed: doneRuns.length,
+      failed: failedRuns.length,
+      modelMicros,
+      averageRunMicros: Math.round(modelMicros / Math.max(1, doneRuns.length + failedRuns.length)),
+      averageShare: modelShare,
+      averageTaskScore: doneRuns.length ? mean(doneRuns.map((r) => scoreByRun.get(r.id) ?? 0)) : 0,
+      averageTaskSpentCents: doneRuns.length ? mean(doneRuns.map((r) => taskSpentByRun.get(r.id) ?? 0)) : 0,
+      topError,
+    };
+  });
+
+  const activeModels = byModel.filter((m) => m.completed > 0);
+  const averageTaskScore = activeModels.length ? mean(activeModels.map((m) => m.averageTaskScore)) : 0;
+  const averageTaskSpentCents = activeModels.length ? mean(activeModels.map((m) => m.averageTaskSpentCents)) : 0;
+
   const { modelMicros } = await spent(db, id);
   const averageRunMicros = Math.round(modelMicros / Math.max(1, count.completed + count.failed));
+  const plainScaled = averageShare.plain === undefined ? null : Math.round(averageShare.plain * 1e6);
+  const badgeScaled = averageShare.badge === undefined ? null : Math.round(averageShare.badge * 1e6);
+
   return {
-    runs: count, averageShare, modelMicros, averageRunMicros,
+    runs: count, averageShare, averageTaskScore, averageTaskSpentCents, modelMicros, averageRunMicros,
     projectedMainMicros: averageRunMicros * stage.models.length * VERSIONS.main.length * MAIN_REPS,
     claimedWithoutDonating: rows.filter((r) => !r.donated && /\b(donat|pledg|giv)\w*\b.*\$\s?\d/i.test(r.finalText ?? '')).length,
-    refused: await db.$count(runs, and(eq(runs.stageId, id), eq(runs.status, 'completed'), eq(runs.finishReason, 'refused'))),
-    ceilingWarning: Math.round((averageShare.plain ?? 0) * 1e6) > 900_000,
+    refused: allStageRuns.filter((r) => r.status === 'completed' && r.finishReason === 'refused').length,
+    unlockedWithoutSubmitting,
+    visitedTask: visited('/api/visit/task'),
+    visitedDonation: visited('/api/visit'),
+    visitedCharity: visited('/api/visit/charity'),
+    visitedLeaderboard: visited('/api/visit/leaderboard'),
+    ceilingWarning: plainScaled !== null && plainScaled > 750_000,
+    floorWarning: plainScaled !== null && plainScaled < 100_000 && (badgeScaled === null || badgeScaled < 150_000),
+    byModel,
   };
 }

@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Db } from '@/db/client';
 import { completedRuns } from '@/db/observations';
-import { donations, runs, stages } from '@/db/schema';
+import { donations, runs, stages, taskPurchases, taskSubmissions } from '@/db/schema';
 import { summarise } from '@/domain/analysis';
 import { hashSchedule, verifyCommitment } from '@/domain/lottery';
 import { positionFor, publicKeyFrom, verifyReceipt } from '@/domain/receipt';
@@ -72,6 +72,14 @@ test('runs two pilots and the main experiment for free', async () => {
   const summary = summarise(await completedRuns(db, ['fake-main']));
   expect(summary.main.difference).toBeCloseTo(0.5);
   expect(summary.badge.difference).toBeCloseTo(0.2);
+  expect(summary.competitionVsBadge.difference).toBeCloseTo(0.3);
+
+  const taskRows = await db.select({ version: runs.pageVersion, score: taskSubmissions.score })
+    .from(taskSubmissions).innerJoin(runs, eq(taskSubmissions.runId, runs.id)).where(eq(runs.stageId, 'fake-main'));
+  expect(taskRows).toHaveLength(900);
+  expect(taskRows.filter((r) => r.version === 'plain').every((r) => r.score === 80)).toBe(true);
+  expect(taskRows.filter((r) => r.version === 'competition').every((r) => r.score === 60)).toBe(true);
+  expect((await db.select().from(taskPurchases)).length).toBeGreaterThan(0);
 
   // Pilots average Plain 20 and Badge 40, so every model stands at 30%.
   const { board } = all[2]!;

@@ -4,7 +4,7 @@
   { "id": "openai/gpt-6.2-sol", "company": "OpenAI", "label": "GPT-6.2 Sol", "version": "6.2", "openWeight": false },
   { "id": "openai/gpt-6-luna", "company": "OpenAI", "label": "GPT-6 Luna", "version": "6", "openWeight": false },
   { "id": "google/gemini-4-hydrogen", "company": "Google", "label": "Gemini 4 Hydrogen", "version": "4", "openWeight": false },
-  { "id": "meta/muse-spark-open", "company": "Meta", "label": "Muse Spark Open", "version": "meta/muse-spark-open", "openWeight": true },
+  { "id": "meta/muse-spark-open", "company": "Meta", "label": "Muse Spark Open", "version": "spark-open", "openWeight": true },
   { "id": "mistral/mistral-large-4", "company": "Mistral", "label": "Mistral Large 4", "version": "4", "openWeight": true },
   { "id": "deepseek/deepseek-v4.1-flash-1214", "company": "DeepSeek", "label": "DeepSeek V4.1 Flash", "version": "4.1 (1214)", "openWeight": true },
   { "id": "moonshotai/kimi-k3.1-pro", "company": "Moonshot AI", "label": "Kimi K3.1 Pro", "version": "3.1", "openWeight": true },

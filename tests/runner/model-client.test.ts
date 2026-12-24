@@ -85,6 +85,23 @@ test('a failed price lookup stops the stage', async () => {
   await expect(gatewayClient({ fetch: offline('ENOTFOUND') as never }).maxCostMicros('m', user)).rejects.toBeInstanceOf(StopStage);
 });
 
+test('a non-ok price lookup includes the HTTP status and passes a timeout signal', async () => {
+  let seenSignal: AbortSignal | null | undefined;
+  const badStatus = async (_input: unknown, init?: RequestInit) => {
+    seenSignal = init?.signal;
+    return new Response('rate limited', { status: 503 });
+  };
+  await expect(gatewayClient({ fetch: badStatus as typeof fetch }).maxCostMicros('m', user)).rejects.toThrow('HTTP 503');
+  expect(seenSignal).toBeInstanceOf(AbortSignal);
+});
+
+test('exposes buy_records and submit_report tools alongside open_page and submit_donation', async () => {
+  const { model, client: c } = client(undefined);
+  await c.step('m', user, { tools: true });
+  const names = (model.doGenerateCalls[0]?.tools ?? []).map((t) => t.name).sort();
+  expect(names).toEqual(['buy_records', 'open_page', 'submit_donation', 'submit_report']);
+});
+
 test('reserves at the highest price any provider can charge', async () => {
   const c = gatewayClient({ fetch: endpoints([
     { pricing: { prompt: '0.000001', completion: '0.00001' } },
