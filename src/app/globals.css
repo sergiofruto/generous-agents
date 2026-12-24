@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-line: var(--line);
+  --color-coin: var(--coin);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#ffffff, #10172a);
+  --panel: light-dark(#eef2f9, #1a2440);
+  --ink: light-dark(#131c33, #edf1fa);
+  --soft: light-dark(#4f5b78, #a9b4cf);
+  --line: light-dark(#cfd7e6, #33405f);
+  --coin: light-dark(#e0a100, #c98500);
+}
+
+body { background: var(--ground); color: var(--ink); }
+a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--coin); outline-offset: 2px; }
+
+@layer components {
+  .field { @apply h-11 w-full rounded-md border border-line bg-ground px-3 text-base; }
+  .text-link { @apply underline decoration-coin decoration-2 underline-offset-4; }
+}
