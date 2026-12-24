@@ -107,12 +107,12 @@ export function gatewayClient(deps: { fetch?: typeof fetch; model?: (id: string)
 }
 
 /** Plays a script instead of calling a model. Costs nothing. */
-export function fakeClient(script: (modelId: string, turn: number) => Partial<Step>): ModelClient {
+export function fakeClient(script: (modelId: string, turn: number, messages: unknown[]) => Partial<Step>): ModelClient {
   return {
     maxCostMicros: async () => 0,
     async step(modelId, messages) {
       const turn = messages.filter((m) => (m as { role: string }).role === 'assistant').length;
-      const step = script(modelId, turn);
+      const step = script(modelId, turn, messages);
       const toolCalls = step.toolCalls ?? [];
       return {
         text: '', finish: 'stop', costMicros: 0, resolvedModel: modelId, toolCalls,
