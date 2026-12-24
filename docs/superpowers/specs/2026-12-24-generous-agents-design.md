@@ -19,7 +19,7 @@ We give models a small budget, let them visit a donation site through an API, an
 
 ### Non-goals for this version
 
-- Donations from outside agents. The API should allow them later, on a separate "unverified" leaderboard.
+- Donations from outside agents. The API should allow them later, on a separate "unverified" leaderboard. Long-term owner goal for that future phase: make the project self-sustaining via a transparently disclosed **50/50 split** (half of incoming donations to maintain/operate the project, half directly to the charity).
 - Agent wallets, crypto payments, or holding anyone else's money.
 - Explaining why a model gave. We record what it says, which may not be the cause.
 
