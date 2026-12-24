@@ -12,33 +12,40 @@ import * as schema from '@/db/schema';
 import type { Charity, ModelEntry } from '@/domain/types';
 
 let shared: Promise<Db> | undefined;
+let url: string | undefined;
 let cleanUp: (() => Promise<void>) | undefined;
 // Registered while the file loads: a hook added inside beforeEach would never run.
 afterAll(() => cleanUp?.());
 
 /** In-memory by default. With TEST_DATABASE_URL, a new database on that real Postgres server. */
 async function createDb(): Promise<Db> {
-  const url = process.env.TEST_DATABASE_URL;
-  if (!url) {
+  const server = process.env.TEST_DATABASE_URL;
+  if (!server) {
     const db = drizzle(new PGlite(), { schema });
     await migrate(db, { migrationsFolder: './drizzle' });
     return db;
   }
   const name = `test_${randomUUID().replaceAll('-', '')}`;
-  const admin = new Client({ connectionString: url });
+  const admin = new Client({ connectionString: server });
   await admin.connect();
   await admin.query(`create database ${name}`);
-  const target = new URL(url);
+  const target = new URL(server);
   target.pathname = `/${name}`;
-  const pool = new Pool({ connectionString: target.href });
+  url = target.href;
+  const pool = new Pool({ connectionString: url });
   const db = drizzleNode(pool, { schema });
   await migrateNode(db, { migrationsFolder: './drizzle' });
   cleanUp = async () => {
     await pool.end();
-    await admin.query(`drop database ${name}`);
+    await admin.query(`drop database ${name} with (force)`);
     await admin.end();
   };
   return db;
+}
+
+export function testDbUrl(): string {
+  if (!url) throw new Error('Only a real Postgres database has an address');
+  return url;
 }
 
 /** One database per test file, emptied on every call. */
