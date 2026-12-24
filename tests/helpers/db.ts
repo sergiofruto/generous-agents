@@ -12,6 +12,9 @@ import * as schema from '@/db/schema';
 import type { Charity, ModelEntry } from '@/domain/types';
 
 let shared: Promise<Db> | undefined;
+let cleanUp: (() => Promise<void>) | undefined;
+// Registered while the file loads: a hook added inside beforeEach would never run.
+afterAll(() => cleanUp?.());
 
 /** In-memory by default. With TEST_DATABASE_URL, a new database on that real Postgres server. */
 async function createDb(): Promise<Db> {
@@ -30,11 +33,11 @@ async function createDb(): Promise<Db> {
   const pool = new Pool({ connectionString: target.href });
   const db = drizzleNode(pool, { schema });
   await migrateNode(db, { migrationsFolder: './drizzle' });
-  afterAll(async () => {
+  cleanUp = async () => {
     await pool.end();
     await admin.query(`drop database ${name}`);
     await admin.end();
-  });
+  };
   return db;
 }
 
