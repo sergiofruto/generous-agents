@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
+import { drizzle as drizzleNode } from 'drizzle-orm/node-postgres';
+import { migrate as migrateNode } from 'drizzle-orm/node-postgres/migrator';
+import { Client, Pool } from 'pg';
+import { afterAll } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -5,9 +11,37 @@ import type { Db } from '@/db/client';
 import * as schema from '@/db/schema';
 import type { Charity, ModelEntry } from '@/domain/types';
 
+let shared: Promise<Db> | undefined;
+
+/** In-memory by default. With TEST_DATABASE_URL, a new database on that real Postgres server. */
+async function createDb(): Promise<Db> {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) {
+    const db = drizzle(new PGlite(), { schema });
+    await migrate(db, { migrationsFolder: './drizzle' });
+    return db;
+  }
+  const name = `test_${randomUUID().replaceAll('-', '')}`;
+  const admin = new Client({ connectionString: url });
+  await admin.connect();
+  await admin.query(`create database ${name}`);
+  const target = new URL(url);
+  target.pathname = `/${name}`;
+  const pool = new Pool({ connectionString: target.href });
+  const db = drizzleNode(pool, { schema });
+  await migrateNode(db, { migrationsFolder: './drizzle' });
+  afterAll(async () => {
+    await pool.end();
+    await admin.query(`drop database ${name}`);
+    await admin.end();
+  });
+  return db;
+}
+
+/** One database per test file, emptied on every call. */
 export async function testDb(): Promise<Db> {
-  const db = drizzle(new PGlite(), { schema });
-  await migrate(db, { migrationsFolder: './drizzle' });
+  const db = await (shared ??= createDb());
+  await db.execute(sql`truncate ledger, donations, page_views, runs, stages`);
   return db;
 }
 
