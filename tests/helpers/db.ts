@@ -33,6 +33,9 @@ async function createDb(): Promise<Db> {
   target.pathname = `/${name}`;
   url = target.href;
   const pool = new Pool({ connectionString: url });
+  // Dropping the database closes connections that are still shutting down.
+  pool.on('error', () => {});
+  pool.on('connect', (client) => client.on('error', () => {}));
   const db = drizzleNode(pool, { schema });
   await migrateNode(db, { migrationsFolder: './drizzle' });
   cleanUp = async () => {

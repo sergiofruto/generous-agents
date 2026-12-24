@@ -16,6 +16,7 @@ import { spent } from '@/runner/ledger';
 import { FAKE_CHARITY, rehearsalClient } from '@/runner/rehearsal';
 import { commitStage, createStage, endStage, runStage, withStageLock } from '@/runner/stage';
 import models from '../../data/models.json';
+import { testDb, testDbUrl } from '../helpers/db';
 
 process.env.TEST_DATABASE_URL ??= 'postgres://agents:local-only@localhost:5433/agents';
 const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -30,7 +31,6 @@ const freePort = () => new Promise<number>((resolve) => {
 });
 
 beforeAll(async () => {
-  const { testDb, testDbUrl } = await import('../helpers/db');
   db = await testDb();
   const port = await freePort();
   appUrl = `http://localhost:${port}`;
