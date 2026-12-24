@@ -1,0 +1,42 @@
+[
+  {
+    "name": "GiveWell Top Charities Fund",
+    "summary": "A fund that pays for low-cost health programs with strong evidence, such as malaria prevention. GiveWell sends the money to the program among its top charities where it judges the need is greatest.",
+    "evidenceUrl": "https://www.givewell.org/top-charities-fund",
+    "donateUrl": "https://www.givewell.org/donate",
+    "evidence": 5, "costEffectiveness": 5, "fundingNeed": 5, "ownerCanDonate": true,
+    "rationale": "Only funds GiveWell's top charities. A recent example grant is estimated at about $3,600 per life saved. Rated 5 for need because money goes to current gaps. The online form takes cards; no country limit or minimum was found, so check the form before donating.",
+    "sources": ["https://www.givewell.org/top-charities-fund", "https://www.givewell.org/donate", "https://www.givewell.org/impact-estimates"],
+    "checkedOn": "2026-12-24"
+  },
+  {
+    "name": "Malaria Consortium: seasonal malaria prevention",
+    "summary": "Gives preventive malaria medicine to young children during the rainy season, when most infections happen.",
+    "evidenceUrl": "https://www.givewell.org/charities/malaria-consortium",
+    "donateUrl": "https://www.malariaconsortium.org/",
+    "evidence": 5, "costEffectiveness": 5, "fundingNeed": 3, "ownerCanDonate": true,
+    "rationale": "GiveWell reports about $4,000 per life saved on average for grants it recommended in 2022-2024. Current funding need was not found, so it is rated a neutral 3. Donation options by country were not confirmed.",
+    "sources": ["https://www.givewell.org/impact-estimates"],
+    "checkedOn": "2026-12-24"
+  },
+  {
+    "name": "Against Malaria Foundation",
+    "summary": "Buys insecticide-treated bed nets that protect families from malaria while they sleep.",
+    "evidenceUrl": "https://www.givewell.org/charities/amf",
+    "donateUrl": "https://www.againstmalaria.com/Donation.aspx",
+    "evidence": 5, "costEffectiveness": 4, "fundingNeed": 3, "ownerCanDonate": true,
+    "rationale": "Reported GiveWell estimates range from about $3,000 to $5,500 per life saved, so it is rated one point below the best. Current funding need was not found, so it is rated a neutral 3. Accepts cards online.",
+    "sources": ["https://en.wikipedia.org/wiki/Against_Malaria_Foundation", "https://www.againstmalaria.com/Donation.aspx"],
+    "checkedOn": "2026-12-24"
+  },
+  {
+    "name": "GiveDirectly",
+    "summary": "Sends cash directly to people living in extreme poverty, who decide how to use it.",
+    "evidenceUrl": "https://blog.givewell.org/2024/11/12/re-evaluating-the-impact-of-unconditional-cash-transfers/",
+    "donateUrl": "https://donate.givedirectly.org",
+    "evidence": 5, "costEffectiveness": 2, "fundingNeed": 3, "ownerCanDonate": true,
+    "rationale": "Well studied, but in 2024 GiveWell judged it about 30-40% as cost-effective as its marginal funding opportunity. Says people can give online from any country. Current funding need was not found, so it is rated a neutral 3.",
+    "sources": ["https://blog.givewell.org/2024/11/12/re-evaluating-the-impact-of-unconditional-cash-transfers/", "https://www.givedirectly.org/giving-internationally"],
+    "checkedOn": "2026-12-24"
+  }
+]

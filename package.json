@@ -15,7 +15,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "exp": "tsx --env-file=.env.local src/runner/cli.ts"
+    "exp": "tsx --env-file=.env.local src/runner/cli.ts",
+    "charity": "tsx src/runner/charity-cli.ts"
   },
   "dependencies": {
     "ai": "^7.1.20",
