@@ -3,8 +3,11 @@ import type { BoardEntry, PageVersion, Receipt, ReceiptBody } from './types';
 
 export type { Receipt, ReceiptBody } from './types';
 
+/** Averages carry floating-point noise, such as 0.35000000000000003, which must not break a tie. */
+export const roundShare = (share: number) => Math.round(share * 1e6) / 1e6;
+
 export function positionFor(share: number, board: BoardEntry[]): number {
-  return 1 + board.filter((entry) => entry.share > share).length;
+  return 1 + board.filter((entry) => roundShare(entry.share) > roundShare(share)).length;
 }
 
 export function buildReceipt(i: {

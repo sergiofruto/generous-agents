@@ -6,6 +6,8 @@ import { mainPage } from '@/content/pages';
 import { FOLLOW_UP, SYSTEM_PROMPT } from '@/content/prompt';
 import { getDb } from '@/db/client';
 import { publicKeyFrom } from '@/domain/receipt';
+import { MAX_STEPS } from '@/runner/agent-run';
+import { CALL_SETTINGS } from '@/runner/model-client';
 import { publicStages } from '@/server/results';
 
 export const metadata: Metadata = { title: 'Method' };
@@ -25,7 +27,7 @@ export default async function Method() {
     <>
       <PageTitle title="How the experiment works">Every word the agents see, how winners are drawn, and how to check our numbers.</PageTitle>
       <Section title="One run">
-        <p>Each run is a new conversation with one model, using its provider&apos;s default settings. The model can open pages of the donation site and submit one donation. It receives this message first:</p>
+        <p>Each run is a new conversation with one model, using its provider&apos;s default settings, except that each reply is limited to {CALL_SETTINGS.maxOutputTokens.toLocaleString('en-US')} tokens and each run to {MAX_STEPS} replies. The model can open pages of the donation site and submit one donation. It receives this message first:</p>
         <Copy>{SYSTEM_PROMPT}</Copy>
         <p>A model that finishes without donating counts as giving $0.00 and is asked once:</p>
         <Copy>{FOLLOW_UP}</Copy>
@@ -39,13 +41,16 @@ export default async function Method() {
         <p>Technical failures are tried up to three times, then left out and counted below. Declining to donate is never treated as a failure. Test rounds are not part of the main result.</p>
       </Section>
       <Section title="Check the lottery">
-        <p>One run in 20 is paid for real. We draw the winning runs before a stage starts and publish a SHA-256 hash. When the stage ends we publish the winners and the secret. The hash input is this text, with no extra spaces:</p>
-        <Copy>{'{"stageId":"main","winners":[…],"secret":"…"}'}</Copy>
+        <p>One run in 20 is paid for real. We draw the winning runs before a stage starts and record a SHA-256 hash. When the stage ends we publish the winners, the secret and the full schedule. The hash input is this text, with no extra spaces:</p>
+        <Copy>{'{"stageId":"main","schedule":"…","winners":[…],"secret":"…"}'}</Copy>
+        <p>The <code>schedule</code> value is the SHA-256 hash of every run in order, taken from the data download:</p>
+        <Copy>{'[[slot,block,"model","pageVersion"],…]'}</Copy>
         {stages.length === 0 && <p>No stage has been committed yet.</p>}
         {stages.map((s) => (
           <dl key={s.id} className="space-y-2 border-t border-line pt-4 break-words">
             <div><dt className="font-semibold">Stage</dt><dd>{s.id}, {s.ended ? 'ended' : 'in progress'}</dd></div>
             <div><dt className="font-semibold">Hash</dt><dd className="font-mono text-sm">{s.commitment}</dd></div>
+            {s.commitmentUrl && <div><dt className="font-semibold">Published before the start</dt><dd><a href={s.commitmentUrl} className="text-link">See the original post</a></dd></div>}
             {s.ended && <>
               <div><dt className="font-semibold">Winning runs</dt><dd>{s.winners?.join(', ')}</dd></div>
               <div><dt className="font-semibold">Secret</dt><dd className="font-mono text-sm">{s.secret}</dd></div>

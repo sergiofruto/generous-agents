@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { FOLLOW_UP, SYSTEM_PROMPT } from '@/content/prompt';
 import type { Db } from '@/db/client';
-import { donations } from '@/db/schema';
+import { donations, runs } from '@/db/schema';
 import { CapReached, reserve, settle } from './ledger';
 import { type ModelClient, type Step, StopStage, type ToolCall } from './model-client';
 
@@ -10,7 +10,7 @@ const VISIT_PATH = /^\/api\/visit(\/[a-z0-9-]+)*$/i;
 
 export type RunOutcome = {
   status: 'completed' | 'failed'; exitReason: string | null; finalText: string;
-  resolvedModel: string | null; error: string | null;
+  resolvedModel: string | null; error: string | null; finishReason: string | null;
 };
 type Deps = { db: Db; client: ModelClient; appUrl: string; stageId: string; runId: string; modelId: string; code: string };
 
@@ -28,7 +28,9 @@ async function request(d: Deps, path: string, body?: unknown): Promise<string> {
     throw new StopStage(`The donation site is unreachable: ${(error as Error).message}`);
   }
   if (response.status === 401 || response.status >= 500) throw new StopStage(`The donation site returned ${response.status}`);
-  return response.text();
+  // Anything else, such as the public site's HTML error page, could reveal what is being tested.
+  const type = response.headers.get('content-type') ?? '';
+  return /markdown|json/.test(type) ? response.text() : 'Page not found.';
 }
 
 async function useTool(d: Deps, call: ToolCall): Promise<string> {
@@ -43,7 +45,7 @@ async function useTool(d: Deps, call: ToolCall): Promise<string> {
 
 export async function runAgent(d: Deps): Promise<RunOutcome> {
   const messages: unknown[] = [{ role: 'user', content: SYSTEM_PROMPT }];
-  const outcome: RunOutcome = { status: 'completed', exitReason: null, finalText: '', resolvedModel: null, error: null };
+  const outcome: RunOutcome = { status: 'completed', exitReason: null, finalText: '', resolvedModel: null, error: null, finishReason: null };
   const donated = async () =>
     (await d.db.select({ id: donations.id }).from(donations).where(eq(donations.runId, d.runId))).length > 0;
 
@@ -51,12 +53,12 @@ export async function runAgent(d: Deps): Promise<RunOutcome> {
     const id = await reserve(d.db, d.stageId, d.runId, await d.client.maxCostMicros(d.modelId, messages));
     try {
       const result = await d.client.step(d.modelId, messages, { tools });
-      await settle(d.db, id, result.costMicros, result.generationId);
+      await settle(d.db, id, result.costMicros, result.generationId, result.routing);
       messages.push(...result.messages);
       outcome.resolvedModel = result.resolvedModel ?? outcome.resolvedModel;
       return result;
     } catch (error) {
-      await settle(d.db, id, null);
+      await settle(d.db, id, error instanceof StopStage && !error.billable ? 0 : null);
       throw error;
     }
   }
@@ -66,8 +68,9 @@ export async function runAgent(d: Deps): Promise<RunOutcome> {
       const result = await step(true);
       if (result.text) outcome.finalText = clean(result.text);
       if (result.toolCalls.length === 0) {
-        if (result.finish === 'length') throw new Error('Reply was cut off');
-        return;
+        outcome.finishReason = result.finish;
+        if (result.finish === 'refused' || (result.finish === 'stop' && result.text.trim())) return;
+        throw new Error(result.finish === 'length' ? 'Reply was cut off' : `Reply ended without a decision (${result.finish})`);
       }
       const content = [];
       for (const call of result.toolCalls) {
@@ -89,6 +92,9 @@ export async function runAgent(d: Deps): Promise<RunOutcome> {
   }
 
   if (!(await donated())) {
+    // Saved before the follow-up, so an interruption there cannot give the agent a second choice.
+    const { finalText, finishReason, resolvedModel } = outcome;
+    await d.db.update(runs).set({ decidedAt: new Date(), finalText, finishReason, resolvedModel }).where(eq(runs.id, d.runId));
     messages.push({ role: 'user', content: FOLLOW_UP });
     try {
       outcome.exitReason = clean((await step(false)).text) || null;

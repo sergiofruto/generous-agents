@@ -90,7 +90,7 @@ The pilot measures cost and supplies real scores (from all rounds that used the 
 ### The lottery
 
 - Winning run numbers are drawn before each stage starts.
-- A hash of the list plus a random secret is published first. The list and secret are published afterwards, so anyone can check that winners were not chosen after the fact.
+- A hash of the list, the run schedule and a random secret is published first. All three are published afterwards, so anyone can check that winners were not chosen after the fact.
 - For a winning run, the amount the model gave is donated for real. The rest stays with the owner.
 - If a stage stops early, winning runs that completed are still honoured.
 

@@ -57,6 +57,6 @@ export async function reserve(db: Db, stageId: string, runId: string, micros: nu
 }
 
 /** An unknown cost keeps the whole reservation as spent. */
-export async function settle(db: Db, ledgerId: string, actualMicros: number | null, generationId?: string): Promise<void> {
-  await db.update(ledger).set({ state: 'settled', actualMicros, generationId }).where(eq(ledger.id, ledgerId));
+export async function settle(db: Db, ledgerId: string, actualMicros: number | null, generationId?: string, routing?: unknown): Promise<void> {
+  await db.update(ledger).set({ state: 'settled', actualMicros, generationId, routing }).where(eq(ledger.id, ledgerId));
 }

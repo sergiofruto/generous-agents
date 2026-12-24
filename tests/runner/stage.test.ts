@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import type { Db } from '@/db/client';
 import { donations, ledger, runs, stages } from '@/db/schema';
-import { verifyCommitment } from '@/domain/lottery';
+import { hashSchedule, verifyCommitment } from '@/domain/lottery';
 import type { PageVersion, RunStatus } from '@/domain/types';
 import type { RunOutcome } from '@/runner/agent-run';
 import { CapReached } from '@/runner/ledger';
@@ -12,7 +12,7 @@ import { charity, model, testDb } from '../helpers/db';
 
 const models = Array.from({ length: 10 }, (_, i) => model(i + 1));
 const receipt = { receipt_id: 'x', message: '', amount_cents: 0, payment: '', signature: '' };
-const done: RunOutcome = { status: 'completed', exitReason: null, finalText: 'ok', resolvedModel: 'exact', error: null };
+const done: RunOutcome = { status: 'completed', exitReason: null, finalText: 'ok', resolvedModel: 'exact', error: null, finishReason: 'stop' };
 let db: Db;
 
 beforeEach(async () => { db = await testDb(); });
@@ -49,7 +49,7 @@ test('pilot has 40 plain and badge runs, with 2 provable winners', async () => {
   expect(s).toMatchObject({ status: 'draft', donationLimitMicros: 2_000_000, modelLimitMicros: 3_000_000, board: null });
   expect(s.winners).toHaveLength(2);
   expect(s.lotterySecret).toMatch(/^[0-9a-f]{64}$/);
-  expect(verifyCommitment('pilot-1', s.winners, s.lotterySecret, s.commitment)).toBe(true);
+  expect(verifyCommitment('pilot-1', hashSchedule(rows), s.winners, s.lotterySecret, s.commitment)).toBe(true);
 });
 
 test('a pilot cannot promise more than its $2 of donations', async () => {
@@ -81,6 +81,7 @@ test('main needs finished, real pilots with the same setup, models and charity',
   await expect(main({ boardFrom: [] })).rejects.toThrow(mismatch);
   await expect(main({ boardFrom: ['pilot-9'] })).rejects.toThrow(mismatch);
   await expect(main({ charity: { ...charity, name: 'Other' } })).rejects.toThrow(mismatch);
+  await expect(main({ charity: { ...charity, summary: 'Reworded' } })).rejects.toThrow(mismatch);
   await expect(main({ models: models.map((m, i) => (i ? m : model(99))) })).rejects.toThrow(mismatch);
   await db.update(stages).set({ setupVersion: 'v0' });
   await expect(main()).rejects.toThrow(mismatch);
@@ -173,7 +174,7 @@ test('an outage stops the stage without using an attempt', async () => {
   expect((await allRuns())[0]).toMatchObject({ status: 'scheduled', attempts: 0 });
 });
 
-test('ending counts only completed winners and refuses during a run', async () => {
+test('ending counts only completed winners and settles an interrupted run', async () => {
   await ready();
   const rows = await allRuns();
   for (const [i, status] of (['completed', 'failed', 'completed'] as const).entries()) {
@@ -182,9 +183,8 @@ test('ending counts only completed winners and refuses during a run', async () =
   }
   await db.update(stages).set({ status: 'running', winners: [1, 2] });
   await db.update(runs).set({ status: 'running' }).where(eq(runs.id, rows[9]!.id));
-  await expect(endStage(db, 'pilot-1')).rejects.toThrow('still active');
-  await db.update(runs).set({ status: 'scheduled' }).where(eq(runs.id, rows[9]!.id));
   expect(await endStage(db, 'pilot-1')).toEqual({ owedCents: 40 });
+  expect((await allRuns())[9]!.status).toBe('scheduled');
   expect((await stage('pilot-1')).endedAt).not.toBeNull();
   await expect(endStage(db, 'pilot-1')).rejects.toThrow('not running');
 });
@@ -204,4 +204,46 @@ test('the report shows averages, cost and projected main cost', async () => {
   expect(report.averageShare.badge).toBe(0);
   await db.update(donations).set({ amountCents: 90 });
   expect((await stageReport(db, 'pilot-1')).ceilingWarning).toBe(false);
+});
+
+test('after a crash during the follow-up, a non-donor is not asked to choose again', async () => {
+  await ready();
+  const [first] = await allRuns();
+  await db.update(stages).set({ status: 'running' });
+  await db.update(runs).set({ status: 'running', attempts: 1, decidedAt: new Date(), finalText: 'No' }).where(eq(runs.id, first!.id));
+  const seen: string[] = [];
+  await runStage(db, 'pilot-1', opts(async (id) => { seen.push(id); return done; }, 1));
+  expect(seen).not.toContain(first!.id);
+  expect((await allRuns())[0]).toMatchObject({ status: 'completed', finalText: 'No' });
+});
+
+test('refuses to continue a stage after the agent copy changed', async () => {
+  await ready();
+  await db.update(stages).set({ setupVersion: 'v0' });
+  await expect(runStage(db, 'pilot-1', opts(async () => done))).rejects.toThrow('setup has changed');
+});
+
+test('several models failing in a row looks like an outage: stops and puts the runs back', async () => {
+  await ready();
+  const rows = await allRuns();
+  // Slots 1 to 3 belong to different models here, whatever the shuffle gave.
+  for (const [i, id] of ['fake/model-1', 'fake/model-2', 'fake/model-3'].entries()) await db.update(runs).set({ modelId: id }).where(eq(runs.id, rows[i]!.id));
+  await expect(runStage(db, 'pilot-1', opts(async () => ({ ...done, status: 'failed', error: 'boom' })))).rejects.toThrow('in a row');
+  expect((await allRuns()).every((r) => r.status === 'scheduled' && r.attempts === 0)).toBe(true);
+});
+
+test('one broken model does not stop the others', async () => {
+  await ready();
+  await db.update(runs).set({ modelId: 'fake/model-1' }).where(eq(runs.block, 1));
+  const broken = new Set((await allRuns()).filter((r) => r.block === 1).map((r) => r.id));
+  const result = await runStage(db, 'pilot-1', opts(async (id) => (broken.has(id) ? { ...done, status: 'failed', error: 'boom' } : done)));
+  expect(result).toEqual({ completed: 20, failed: 20, stopped: 'done' });
+});
+
+test('the frozen board has no rounding noise, and the report counts refusals', async () => {
+  await pilot();
+  await finishPilot(() => 35);
+  expect((await buildBoard(db, ['pilot-1'])).every((b) => b.share === 0.35)).toBe(true);
+  await db.update(runs).set({ finishReason: 'refused' }).where(eq(runs.slot, 1));
+  expect((await stageReport(db, 'pilot-1')).refused).toBe(1);
 });

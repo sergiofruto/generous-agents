@@ -1,5 +1,5 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { gatewayClient, StopStage } from '@/runner/model-client';
 
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
@@ -9,7 +9,7 @@ const user = [{ role: 'user', content: 'hi' }];
 function client(gateway: Record<string, unknown> | undefined, content: object[] = [{ type: 'text', text: 'Hello' }]) {
   const model = new MockLanguageModelV4({
     doGenerate: async () => ({
-      content, usage, warnings: [], response: { modelId: 'maker/exact-model' },
+      content, usage, warnings: [], response: { modelId: 'requested-name' },
       finishReason: { unified: content.some((c) => 'toolCallId' in c) ? 'tool-calls' : 'stop', raw: undefined },
       ...(gateway && { providerMetadata: { gateway } }),
     }) as never,
@@ -18,8 +18,9 @@ function client(gateway: Record<string, unknown> | undefined, content: object[] 
 }
 
 test('reads the cost, generation and exact model from the gateway', async () => {
-  const step = await client({ cost: '0.0045405', generationId: 'gen_1' }).client.step('m', user, { tools: true });
-  expect(step).toMatchObject({ text: 'Hello', finish: 'stop', costMicros: 4541, generationId: 'gen_1', resolvedModel: 'maker/exact-model' });
+  const routing = { canonicalSlug: 'maker/exact-model', finalProvider: 'host' };
+  const step = await client({ cost: '0.0045405', generationId: 'gen_1', routing }).client.step('m', user, { tools: true });
+  expect(step).toMatchObject({ text: 'Hello', finish: 'stop', costMicros: 4541, generationId: 'gen_1', resolvedModel: 'maker/exact-model via host', routing });
 });
 
 test.each([undefined, {}, { cost: 'unknown' }, { cost: '' }, { cost: null }])('a missing cost is null, never zero (%j)', async (meta) => {
@@ -50,9 +51,38 @@ test('limits output, never retries by itself and can forbid tools', async () => 
   expect(calls).toBe(1);
 });
 
-test.each([401, 402, 403])('account error %i stops the stage', async (statusCode) => {
-  const refused = new MockLanguageModelV4({ doGenerate: async () => { throw Object.assign(new Error('refused'), { statusCode }); } });
-  await expect(gatewayClient({ model: () => refused }).step('m', user, { tools: true })).rejects.toBeInstanceOf(StopStage);
+test('does not claim an exact model when the gateway reports none', async () => {
+  expect((await client({ cost: '1' }).client.step('m', user, { tools: true })).resolvedModel).toBeUndefined();
+});
+
+/** The installed SDK with only the network replaced. */
+async function realError(respond: () => Promise<Response>): Promise<unknown> {
+  vi.stubEnv('AI_GATEWAY_API_KEY', 'not-a-real-key');
+  vi.stubGlobal('fetch', respond);
+  return gatewayClient().step('openai/gpt-6-luna', user, { tools: true }).catch((e: unknown) => e);
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+const refuse = (status: number, type: string) => async () => Response.json({ error: { message: 'refused', type } }, { status });
+const offline = (code: string) => async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) }); };
+
+test.each([
+  [401, 'authentication_error'], [402, 'insufficient_funds'], [402, 'quota_for_entity_exceeded'], [403, 'forbidden'],
+])('a %i %s from the gateway stops the stage and costs nothing', async (status, type) => {
+  expect(await realError(refuse(status, type))).toMatchObject({ constructor: StopStage, billable: false });
+});
+
+test.each([['ENOTFOUND', false], ['ECONNREFUSED', false], ['ECONNRESET', true]])('a %s connection failure stops the stage (billable: %s)', async (code, billable) => {
+  expect(await realError(offline(code))).toMatchObject({ constructor: StopStage, billable });
+});
+
+test.each([[429, 'rate_limit_exceeded'], [500, 'internal_server_error']])('a %i is an ordinary failure', async (status, type) => {
+  const error = await realError(refuse(status, type));
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toBeInstanceOf(StopStage);
+});
+
+test('a failed price lookup stops the stage', async () => {
+  await expect(gatewayClient({ fetch: offline('ENOTFOUND') as never }).maxCostMicros('m', user)).rejects.toBeInstanceOf(StopStage);
 });
 
 test('reserves at the highest price any provider can charge', async () => {

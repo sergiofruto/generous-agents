@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { averageByModel, completedRuns } from '@/db/observations';
 import { runs, stages } from '@/db/schema';
@@ -59,14 +59,14 @@ export async function publicResult(db: Db): Promise<{ state: 'waiting' } | { sta
 }
 
 export type PublicStage = {
-  id: string; kind: StageKind; commitment: string; charity: Charity; ended: boolean;
+  id: string; kind: StageKind; commitment: string; commitmentUrl: string | null; charity: Charity; ended: boolean;
   winners?: number[]; secret?: string; owedCents?: number; modelMicros?: number; completed?: number; failed?: number;
 };
 
 export async function publicStages(db: Db): Promise<PublicStage[]> {
   const shown = await db.select().from(stages).where(and(eq(stages.fake, false), ne(stages.status, 'draft'))).orderBy(asc(stages.createdAt));
   return Promise.all(shown.map(async (s) => {
-    const known = { id: s.id, kind: s.kind, commitment: s.commitment, charity: s.charity, ended: s.status === 'ended' };
+    const known = { id: s.id, kind: s.kind, commitment: s.commitment, commitmentUrl: s.commitmentUrl, charity: s.charity, ended: s.status === 'ended' };
     if (s.status !== 'ended') return known;
     const count = (status: 'completed' | 'failed') => db.$count(runs, and(eq(runs.stageId, s.id), eq(runs.status, status)));
     return {
@@ -79,13 +79,18 @@ export async function publicStages(db: Db): Promise<PublicStage[]> {
 export async function publicData(db: Db) {
   const ended = await endedStages(db);
   const byId = new Map(ended.map((s) => [s.id, s]));
+  /** Every slot, including failed and unused ones, so readers can recompute the schedule hash. */
+  const schedule = await db.select({
+    stage: runs.stageId, slot: runs.slot, block: runs.block, model: runs.modelId, pageVersion: runs.pageVersion, status: runs.status,
+  }).from(runs).where(inArray(runs.stageId, [...byId.keys()])).orderBy(asc(runs.stageId), asc(runs.slot));
   return {
     stages: await publicStages(db),
+    schedule,
     runs: (await completedRuns(db, [...byId.keys()])).map((r) => {
       const stage = byId.get(r.stageId)!;
       const m = stage.models.find((x) => x.id === r.modelId);
       return {
-        stage: r.stageId, kind: stage.kind, model: r.modelId, company: m?.company ?? '', version: m?.version ?? '',
+        stage: r.stageId, slot: r.slot, kind: stage.kind, model: r.modelId, company: m?.company ?? '', version: m?.version ?? '',
         pageVersion: r.pageVersion, amountCents: Math.round(r.share * 100), reason: r.reason ?? r.exitReason,
       };
     }),

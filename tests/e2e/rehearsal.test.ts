@@ -9,12 +9,13 @@ import type { Db } from '@/db/client';
 import { completedRuns } from '@/db/observations';
 import { donations, runs, stages } from '@/db/schema';
 import { summarise } from '@/domain/analysis';
-import { verifyCommitment } from '@/domain/lottery';
+import { hashSchedule, verifyCommitment } from '@/domain/lottery';
 import { positionFor, publicKeyFrom, verifyReceipt } from '@/domain/receipt';
 import type { Receipt } from '@/domain/types';
 import { spent } from '@/runner/ledger';
 import { FAKE_CHARITY, rehearsalClient } from '@/runner/rehearsal';
 import { commitStage, createStage, endStage, runStage, withStageLock } from '@/runner/stage';
+import { hashRunCode } from '@/server/visits';
 import models from '../../data/models.json';
 import { testDb, testDbUrl } from '../helpers/db';
 
@@ -63,7 +64,10 @@ test('runs two pilots and the main experiment for free', async () => {
 
   const all = await db.select().from(stages).orderBy(stages.createdAt);
   expect(all.map((s) => s.winners.length)).toEqual([2, 2, 45]);
-  for (const s of all) expect(verifyCommitment(s.id, s.winners, s.lotterySecret, s.commitment)).toBe(true);
+  for (const s of all) {
+    const slots = await db.select().from(runs).where(eq(runs.stageId, s.id));
+    expect(verifyCommitment(s.id, hashSchedule(slots), s.winners, s.lotterySecret, s.commitment)).toBe(true);
+  }
 
   const summary = summarise(await completedRuns(db, ['fake-main']));
   expect(summary.main.difference).toBeCloseTo(0.5);
@@ -88,7 +92,7 @@ test('runs two pilots and the main experiment for free', async () => {
 
 test('spends nothing real and shows nothing fake', async () => {
   expect(await spent(db)).toEqual({ modelMicros: 0, donationMicros: 0 });
-  expect(await (await fetch(`${appUrl}/api/data`)).json()).toEqual({ stages: [], runs: [] });
+  expect(await (await fetch(`${appUrl}/api/data`)).json()).toEqual({ stages: [], runs: [], schedule: [] });
   for (const path of ['/', '/leaderboard', '/intentions', '/method', '/money']) {
     const html = await (await fetch(appUrl + path)).text();
     expect(html).not.toMatch(/fake-|Example Charity|Scripted rehearsal/);
@@ -118,4 +122,15 @@ test('the commands work, and a real stage cannot start by accident', async () =>
   expect(cli('run', 'pilot-1').stderr).toContain('--paid');
   expect(cli('run', 'pilot-1', '--paid').stderr).toContain('AI_GATEWAY_API_KEY');
   expect((await db.select().from(stages).where(eq(stages.id, 'pilot-1')))[0]!.status).toBe('committed');
+});
+
+test('a wrong page address reveals nothing about the experiment', async () => {
+  const code = 'e2e-code';
+  const [run] = await db.select().from(runs).where(eq(runs.stageId, 'pilot-1')).limit(1);
+  await db.update(runs).set({ status: 'running', codeHash: hashRunCode(code) }).where(eq(runs.id, run!.id));
+  for (const path of ['/api/visit/about', '/api/visit/donate/now', '/api/visit/LEADERBOARD']) {
+    const response = await fetch(appUrl + path, { headers: { 'x-run-code': code } });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'Page not found.' });
+  }
 });

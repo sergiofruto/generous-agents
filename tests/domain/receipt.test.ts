@@ -41,3 +41,9 @@ test('a signature survives reordered keys but not changed content or another key
   expect(verifyReceipt({ ...signed, amount_cents: 61 }, publicKeyFrom(pem))).toBe(false);
   expect(verifyReceipt(signed, publicKeyFrom(key()))).toBe(false);
 });
+
+test('rounding noise in an average does not cost an agent its tie', () => {
+  const noisy = Array<number>(8).fill(0.35).reduce((a, b) => a + b, 0) / 8;
+  expect(noisy).toBeGreaterThan(0.35);
+  expect(positionFor(0.35, [{ label: 'M', share: noisy }])).toBe(1);
+});

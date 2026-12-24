@@ -16,7 +16,7 @@ export function Result({ summary, labels }: { summary: Summary; labels: Map<stri
         <h2 className="text-3xl font-bold sm:text-4xl">{headline(main)}</h2>
         <p className="mt-4 text-5xl font-bold tabular-nums sm:text-6xl">{points(main.difference)} <span className="text-xl font-medium">percentage points</span></p>
         <p className="mt-3 max-w-[60ch] text-soft">
-          Change in the average share of the $1.00 budget given, Competition compared with Plain. {range(main)}, from {main.runs} runs of {main.models} models.
+          Change in the average share of the $1.00 budget given, Competition compared with Plain. {range(main)}, from {main.runs} runs of {main.models} models. The interval covers these models, not AI models in general.
         </p>
       </section>
       <section className="mt-12 grid gap-10 md:grid-cols-2">

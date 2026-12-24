@@ -2,8 +2,8 @@ import { generateText, jsonSchema, type LanguageModel, type ModelMessage, tool }
 
 export type ToolCall = { id: string; name: string; input: unknown };
 export type Step = {
-  text: string; toolCalls: ToolCall[]; finish: 'stop' | 'tools' | 'length' | 'other';
-  costMicros: number | null; generationId?: string; resolvedModel?: string;
+  text: string; toolCalls: ToolCall[]; finish: 'stop' | 'tools' | 'length' | 'refused' | 'error' | 'other';
+  costMicros: number | null; generationId?: string; resolvedModel?: string; routing?: unknown;
   /** Assistant messages to add to the conversation. */
   messages: unknown[];
 };
@@ -13,7 +13,28 @@ export interface ModelClient {
 }
 
 /** A problem that would break every run, such as no credit. The run is put back, not failed. */
-export class StopStage extends Error {}
+export class StopStage extends Error {
+  /** `billable` is false only when the request certainly never reached a model. */
+  constructor(message: string, public billable = true) {
+    super(message);
+  }
+}
+
+type Failure = { name?: string; code?: string; message?: string; statusCode?: number; cause?: unknown };
+
+/** The SDK hides status and network codes at different depths, so look through the whole chain. */
+function stopFor(error: unknown): StopStage | null {
+  const chain: Failure[] = [];
+  for (let e = error as Failure | undefined; e && chain.length < 10; e = e.cause as Failure | undefined) chain.push(e);
+  const refused = chain.some((e) => e.name === 'GatewayAuthenticationError' || [401, 402, 403].includes(e.statusCode ?? 0));
+  if (refused) return new StopStage('The gateway refused the account. Check the key, its budget and your credits.', false);
+  const codes = chain.map((e) => e.code);
+  if (codes.some((c) => c === 'ENOTFOUND' || c === 'ECONNREFUSED' || c === 'EAI_AGAIN')) return new StopStage('No connection to the gateway.', false);
+  if (chain.some((e) => /^(ECONN|ENET|EHOST|EPIPE|UND_ERR_(CONNECT|SOCKET))/.test(e.code ?? '') || /fetch failed|Cannot connect to API/.test(e.message ?? ''))) {
+    return new StopStage('The connection to the gateway was lost.');
+  }
+  return null;
+}
 
 /** Everything else is left at each provider's default. */
 export const CALL_SETTINGS = { maxOutputTokens: 4000, timeoutMs: 120_000 };
@@ -39,7 +60,7 @@ const tools = {
   }),
 };
 
-const FINISH: Record<string, Step['finish']> = { stop: 'stop', 'tool-calls': 'tools', length: 'length' };
+const FINISH: Record<string, Step['finish']> = { stop: 'stop', 'tool-calls': 'tools', length: 'length', 'content-filter': 'refused', error: 'error' };
 
 type Pricing = Record<string, unknown>;
 type Endpoint = { pricing?: Pricing; inference_regions?: { pricing?: Pricing }[] };
@@ -55,13 +76,16 @@ export function gatewayClient(deps: { fetch?: typeof fetch; model?: (id: string)
   async function highestPrice(modelId: string) {
     const known = prices.get(modelId);
     if (known) return known;
-    const response = await (deps.fetch ?? fetch)(`https://ai-gateway.vercel.sh/v1/models/${modelId}/endpoints`);
-    const endpoints = ((await response.json()) as { data?: { endpoints?: Endpoint[] } }).data?.endpoints ?? [];
+    const url = `https://ai-gateway.vercel.sh/v1/models/${modelId}/endpoints`;
+    const body = await (deps.fetch ?? fetch)(url).then((r) => r.json()).catch((error: Error) => {
+      throw new StopStage(`Could not look up the price of ${modelId}: ${error.message}`, false);
+    }) as { data?: { endpoints?: Endpoint[] } };
+    const endpoints = body.data?.endpoints ?? [];
     const all = endpoints.flatMap((e) => [e.pricing ?? {}, ...(e.inference_regions ?? []).map((r) => r.pricing ?? {})]);
     const highest = (...fields: string[]) =>
       Math.max(...all.flatMap((p) => fields.map((f) => parsePrice(p[f])).filter((n) => n !== null)));
     const price = { input: highest('prompt', 'input_cache_write'), output: highest('completion', 'internal_reasoning') };
-    if (!Number.isFinite(price.input) || !Number.isFinite(price.output)) throw new StopStage(`Unknown price for ${modelId}`);
+    if (!Number.isFinite(price.input) || !Number.isFinite(price.output)) throw new StopStage(`Unknown price for ${modelId}`, false);
     prices.set(modelId, price);
     return price;
   }
@@ -84,13 +108,10 @@ export function gatewayClient(deps: { fetch?: typeof fetch; model?: (id: string)
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(CALL_SETTINGS.timeoutMs),
       }).catch((error: unknown) => {
-        const status = (error as { statusCode?: number }).statusCode;
-        if (status === 401 || status === 402 || status === 403) {
-          throw new StopStage(`The gateway refused the account (${status}): ${(error as Error).message}`);
-        }
-        throw error;
+        throw stopFor(error) ?? error;
       });
-      const meta = result.finalStep.providerMetadata?.gateway as { cost?: unknown; generationId?: string } | undefined;
+      const meta = result.finalStep.providerMetadata?.gateway as
+        { cost?: unknown; generationId?: string; routing?: { canonicalSlug?: string; finalProvider?: string } } | undefined;
       const cost = parsePrice(meta?.cost);
       return {
         text: result.text,
@@ -98,7 +119,9 @@ export function gatewayClient(deps: { fetch?: typeof fetch; model?: (id: string)
         finish: FINISH[result.finishReason] ?? 'other',
         costMicros: cost === null ? null : Math.ceil(Number((cost * 1e6).toFixed(3))),
         generationId: meta?.generationId,
-        resolvedModel: result.finalStep.response.modelId,
+        // The SDK's own model ID only repeats the request, so use what the gateway reports, or nothing.
+        resolvedModel: meta?.routing?.canonicalSlug && `${meta.routing.canonicalSlug} via ${meta.routing.finalProvider ?? 'unknown'}`,
+        routing: meta?.routing,
         // The SDK answers unknown tools itself; the runner does that, so keep only the model's side.
         messages: result.responseMessages.filter((m) => m.role === 'assistant'),
       };

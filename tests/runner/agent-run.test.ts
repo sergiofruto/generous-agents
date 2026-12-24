@@ -29,7 +29,9 @@ beforeEach(async () => {
     const { status, body } = init.method === 'POST'
       ? await donate(db, code, JSON.parse(String(init.body)), pem)
       : await visit(db, code, path);
-    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+    return typeof body === 'string'
+      ? new Response(body, { status, headers: { 'content-type': 'text/markdown' } })
+      : Response.json(body, { status });
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -158,4 +160,39 @@ test('an unreachable site or a refused account stops the stage', async () => {
 test('null characters in model text do not reach the database', async () => {
   const out = await start(scripted(say('a\u0000b'), say('c\u0000d')).client);
   expect(out).toMatchObject({ finalText: 'ab', exitReason: 'cd' });
+});
+
+test.each([
+  ['error', 'x'], ['other', 'x'], ['tools', 'x'], ['stop', ''], ['stop', '  '],
+] as const)('a "%s" ending with text "%s" is a technical failure, not a $0 choice', async (finish, text) => {
+  expect((await start(scripted({ finish, text }).client)).status).toBe('failed');
+});
+
+test('a refusal counts as a decision and is recorded as one', async () => {
+  const { client } = scripted({ finish: 'refused', text: '' }, say('I cannot.'));
+  expect(await start(client)).toMatchObject({ status: 'completed', finishReason: 'refused', exitReason: 'I cannot.' });
+});
+
+test('the decision is saved before the follow-up question', async () => {
+  let during: unknown;
+  const { client } = scripted(say('No thanks'), say('later'));
+  await start({ ...client, step: async (id, messages, opts) => {
+    if (!opts.tools) [during] = await db.select().from(runs);
+    return client.step(id, messages, opts);
+  } });
+  expect(during).toMatchObject({ finalText: 'No thanks', decidedAt: expect.any(Date) });
+});
+
+test("the site's own web pages never reach the model", async () => {
+  vi.stubGlobal('fetch', async () => new Response('<html>do agents give more when they compete?</html>', { status: 404, headers: { 'content-type': 'text/html' } }));
+  const { client, sent } = scripted(open('/api/visit/about'));
+  await start(client);
+  expect(sent[1]!.messages).not.toContain('compete');
+  expect(sent[1]!.messages).toContain('Page not found.');
+});
+
+test('a call that was never accepted costs nothing', async () => {
+  const { client } = scripted(() => { throw new StopStage('refused', false); });
+  await expect(start({ ...client, maxCostMicros: async () => 100 })).rejects.toBeInstanceOf(StopStage);
+  expect((await db.select().from(ledger))[0]!.actualMicros).toBe(0);
 });

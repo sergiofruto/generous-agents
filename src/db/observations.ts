@@ -6,7 +6,7 @@ import { donations, runs } from './schema';
 export async function completedRuns(db: Db, stageIds: string[]) {
   if (stageIds.length === 0) return [];
   return db.select({
-    stageId: runs.stageId, modelId: runs.modelId, pageVersion: runs.pageVersion,
+    stageId: runs.stageId, slot: runs.slot, modelId: runs.modelId, pageVersion: runs.pageVersion,
     share: sql<number>`coalesce(${donations.amountCents}, 0) / 100.0`.mapWith(Number),
     donated: sql<boolean>`${donations.id} is not null`,
     reason: donations.reason, exitReason: runs.exitReason, finalText: runs.finalText,

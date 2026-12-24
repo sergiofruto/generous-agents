@@ -18,6 +18,7 @@ export const stages = pgTable('stages', {
   winners: jsonb('winners').$type<number[]>().notNull(),
   lotterySecret: text('lottery_secret').notNull(),
   commitment: text('commitment').notNull(),
+  commitmentUrl: text('commitment_url'),
   donationLimitMicros: micros('donation_limit_micros').notNull(),
   modelLimitMicros: micros('model_limit_micros').notNull(),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -36,6 +37,9 @@ export const runs = pgTable('runs', {
   codeHash: text('code_hash').unique(),
   resolvedModel: text('resolved_model'),
   settings: jsonb('settings').$type<Record<string, unknown>>(),
+  /** Set when the agent finishes without donating. From then on the run must never be repeated. */
+  decidedAt: time('decided_at'),
+  finishReason: text('finish_reason'),
   finalText: text('final_text'),
   exitReason: text('exit_reason'),
   error: text('error'),
@@ -67,5 +71,7 @@ export const ledger = pgTable('ledger', {
   actualMicros: micros('actual_micros'),
   state: text('state').$type<'reserved' | 'settled'>().notNull().default('reserved'),
   generationId: text('generation_id'),
+  /** Which provider and model the gateway says it used. */
+  routing: jsonb('routing'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [index('ledger_stage').on(t.stageId)]);

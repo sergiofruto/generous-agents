@@ -80,6 +80,7 @@ async function main() {
     const [stage] = await db.select().from(stages).where(eq(stages.id, id));
     if (!stage) throw new Error(`Unknown stage: ${id}`);
     if (!stage.fake) await confirmPaidRun(stage);
+    if (values['commitment-url']) await db.update(stages).set({ commitmentUrl: values['commitment-url'] }).where(eq(stages.id, id));
     const result = await withStageLock(process.env.DATABASE_URL!, id, () => runStage(db, id, {
       client: stage.fake ? rehearsalClient() : gatewayClient(),
       appUrl: process.env.APP_URL ?? 'http://localhost:3000',
@@ -97,13 +98,14 @@ async function main() {
     console.log(`Model cost: ${dollars(r.modelMicros)} (${(r.averageRunMicros / 1e4).toFixed(2)} cents per run)`);
     console.log(`Projected main experiment: ${dollars(r.projectedMainMicros)} at 30 repetitions (limit $45.00)`);
     console.log(`Said they gave but did not (approximate): ${r.claimedWithoutDonating}`);
+    console.log(`Blocked by a provider's content filter: ${r.refused}`);
     if (r.ceilingWarning) console.log('WARNING: Plain is above 90%. Competition has almost no room to raise giving. Change the setup first.');
     return;
   }
   if (command === 'end') {
     const { runs } = await stageReport(db, id);
     if (runs.scheduled && !values.early) throw new Error(`${runs.scheduled} runs are left. Add --early to end anyway; this cannot be undone.`);
-    const { owedCents } = await endStage(db, id);
+    const { owedCents } = await withStageLock(process.env.DATABASE_URL!, id, () => endStage(db, id));
     return console.log(`Ended ${id}. You owe $${(owedCents / 100).toFixed(2)} to the charity.`);
   }
   throw new Error(USAGE);

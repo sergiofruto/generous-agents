@@ -62,13 +62,15 @@ Each test round has 40 runs and costs at most $5: $3 for models and $2 in donati
    npm run exp -- run pilot-1 --paid
    ```
 
-   To try a few runs first, add `--limit 3`. Run the same command again to continue. It is safe to stop with Ctrl+C.
+   To try a few runs first, add `--limit 3`. Run the same command again to continue. You can stop with Ctrl+C: finished runs and money spent are kept, and a run without a decision starts again.
 5. **Read the report** with `npm run exp -- report pilot-1`. If Plain is above 90%, stop: competition has almost no room to raise giving, so the setup needs to change first.
 6. **End the round** with `npm run exp -- end pilot-1`. This shows how much you owe the charity.
 
 Repeat with `pilot-2`. If you change anything the agents read, also change `SETUP_VERSION` in `src/content/prompt.ts`. Rounds with different setups cannot be combined.
 
 ## Run the main experiment
+
+This can take many hours, one run at a time. Keep the computer awake and online, or stop and continue later.
 
 The main experiment has 900 runs and costs at most $90: $45 for models and $45 in donations.
 

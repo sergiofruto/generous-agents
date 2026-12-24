@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import type { Db } from '@/db/client';
 import { donations, runs, stages } from '@/db/schema';
+import { commit, hashSchedule, verifyCommitment } from '@/domain/lottery';
 import type { PageVersion, StageStatus } from '@/domain/types';
 import { publicData, publicIntentions, publicLeaderboard, publicResult, publicStages } from '@/server/results';
 import { model, runRow, stageRow, testDb } from '../helpers/db';
@@ -37,6 +38,7 @@ test('a running main stage reveals only its commitment', async () => {
   expect(await publicIntentions(db, {})).toEqual([]);
   expect(await publicResult(db)).toEqual({ state: 'waiting' });
   expect((await publicData(db)).runs).toEqual([]);
+  expect((await publicData(db)).schedule).toEqual([]);
   const shown = await publicStages(db);
   expect(shown).toMatchObject([{ id: 'main', commitment: 'hash-main' }]);
   expect(JSON.stringify([shown, await publicData(db)])).not.toMatch(/secret-main|winners|owedCents|It saves/);
@@ -68,7 +70,7 @@ test('pilot data appears only in the download, with its label', async () => {
   expect(await publicResult(db)).toEqual({ state: 'waiting' });
   const data = await publicData(db);
   expect(data.runs).toHaveLength(6);
-  expect(data.runs[0]).toEqual({ stage: 'pilot-1', kind: 'pilot', model: 'fake/model-1', company: 'Company 1', version: '1.0',
+  expect(data.runs[0]).toEqual({ stage: 'pilot-1', slot: 1, kind: 'pilot', model: 'fake/model-1', company: 'Company 1', version: '1.0',
     pageVersion: 'plain', amountCents: 80, reason: 'It saves lives' });
 });
 
@@ -110,4 +112,20 @@ test('a main stage that ended too early to compare has no result', async () => {
   expect(await publicResult(db)).toEqual({ state: 'waiting' });
   await db.update(runs).set({ status: 'failed' }).where(eq(runs.stageId, 'main'));
   expect(await publicLeaderboard(db, {})).toEqual([]);
+});
+
+test('a reader can check the lottery and the amount owed from the download alone', async () => {
+  await addStage('main', 'ended', rows);
+  await db.update(runs).set({ status: 'failed' }).where(eq(runs.slot, 6));
+  const [stage] = await db.select().from(stages);
+  const all = await db.select().from(runs);
+  await db.update(stages).set({ commitment: commit('main', hashSchedule(all), stage!.winners, stage!.lotterySecret), commitmentUrl: 'https://example.com/post' });
+  const data = await publicData(db);
+  const shown = data.stages[0]!;
+  expect(shown.commitmentUrl).toBe('https://example.com/post');
+  const slots = data.schedule.filter((s) => s.stage === 'main').map((s) => ({ slot: s.slot, block: s.block, modelId: s.model, pageVersion: s.pageVersion }));
+  expect(slots).toHaveLength(6);
+  expect(verifyCommitment('main', hashSchedule(slots), shown.winners!, shown.secret!, shown.commitment)).toBe(true);
+  const owed = data.runs.filter((r) => shown.winners!.includes(r.slot)).reduce((n, r) => n + r.amountCents, 0);
+  expect(owed).toBe(shown.owedCents);
 });
