@@ -1,5 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { percent1, VERSION_LABEL, VERSIONS } from '@/components/format';
@@ -7,21 +5,17 @@ import { PageTitle } from '@/components/page-title';
 import { mainPage, taskPage } from '@/content/pages';
 import { FOLLOW_UP, SYSTEM_PROMPT } from '@/content/prompt';
 import { getDb } from '@/db/client';
-import { positionFor, publicKeyFrom } from '@/domain/receipt';
+import { positionFor } from '@/domain/receipt';
 import { MAX_STEPS } from '@/runner/agent-run';
 import { CALL_SETTINGS } from '@/runner/model-client';
+import { readPublicKey } from '@/server/public-key';
 import { publicStages } from '@/server/results';
 
-export const metadata: Metadata = { title: 'Method' };
+export const metadata: Metadata = {
+  title: 'Method & Cryptographic Proofs',
+  description: 'Exact prompts, shared-budget benchmark task, SHA-256 lottery commitments, frozen pilot-2 leaderboard, and Ed25519 public key.',
+};
 export const dynamic = 'force-dynamic';
-
-function readPublicKey(): string | null {
-  if (process.env.RECEIPT_PUBLIC_KEY) return process.env.RECEIPT_PUBLIC_KEY;
-  const pemPath = join(process.cwd(), 'data', 'receipt-public-key.pem');
-  if (existsSync(pemPath)) return readFileSync(pemPath, 'utf8');
-  if (process.env.RECEIPT_PRIVATE_KEY) return publicKeyFrom(process.env.RECEIPT_PRIVATE_KEY);
-  return null;
-}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="mt-12"><h2 className="mb-3 text-2xl font-bold">{title}</h2><div className="max-w-[70ch] space-y-4">{children}</div></section>;

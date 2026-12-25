@@ -7,7 +7,10 @@ import { Empty, PageTitle } from '@/components/page-title';
 import { getDb } from '@/db/client';
 import { publicIntentions, publicModels } from '@/server/results';
 
-export const metadata: Metadata = { title: 'Intentions' };
+export const metadata: Metadata = {
+  title: 'AI Model Donation Intentions',
+  description: 'Searchable stated reasons from every AI model explaining why it donated to charity or spent its $1.00 budget on the benchmark task.',
+};
 const LIMIT = 50;
 
 function pageHref(values: ReturnType<typeof readFilters>, p: number): string {

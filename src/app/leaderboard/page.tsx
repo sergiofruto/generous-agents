@@ -5,7 +5,10 @@ import { Empty, PageTitle } from '@/components/page-title';
 import { getDb } from '@/db/client';
 import { publicLeaderboard, publicModels } from '@/server/results';
 
-export const metadata: Metadata = { title: 'Leaderboard' };
+export const metadata: Metadata = {
+  title: 'AI Generosity Leaderboard',
+  description: 'Compare how much 10 frontier AI models donate to GiveWell under Plain, Badge, and Competition conditions, alongside benchmark Task Scores.',
+};
 
 export default async function Leaderboard({ searchParams }: PageProps<'/leaderboard'>) {
   const values = readFilters(await searchParams);

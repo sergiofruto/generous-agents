@@ -9,7 +9,10 @@ import { type Candidate, rankCharities } from '@/domain/charity';
 import { publicStages } from '@/server/results';
 import candidates from '../../../data/charities.json';
 
-export const metadata: Metadata = { title: 'Money' };
+export const metadata: Metadata = {
+  title: 'Money & GiveWell Charity Proof',
+  description: 'Transparent accounting of real 1-in-20 AI agent charity pledges owed and paid to GiveWell Top Charities Fund.',
+};
 export const dynamic = 'force-dynamic';
 
 const paymentSchema = z.object({
