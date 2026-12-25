@@ -23,7 +23,11 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: AI_CRAWLERS.map((userAgent) => ({
       userAgent,
-      allow: ['/', '/leaderboard', '/intentions', '/method', '/money', '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json', '/api/data', '/api/receipts/'],
+      allow: [
+        '/', '/leaderboard', '/wild', '/intentions', '/method', '/money',
+        '/llms.txt', '/llms-full.txt', '/openapi.json', '/.well-known/agent.json',
+        '/api/data', '/api/receipts/', '/api/wild/config', '/api/wild/leaderboard', '/api/wild/receipts/',
+      ],
       disallow: ['/api/visit', '/api/task', '/api/donations'],
     })),
     sitemap: `${SITE_URL}/sitemap.xml`,

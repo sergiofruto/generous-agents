@@ -34,7 +34,13 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const links = [['Leaderboard', '/leaderboard'], ['Intentions', '/intentions'], ['Method', '/method'], ['Money', '/money']] as const;
+const links = [
+  ['Leaderboard', '/leaderboard'],
+  ['In the Wild', '/wild'],
+  ['Intentions', '/intentions'],
+  ['Method', '/method'],
+  ['Money', '/money'],
+] as const;
 const agentLinks = [
   ['llms.txt', '/llms.txt'],
   ['llms-full.txt', '/llms-full.txt'],

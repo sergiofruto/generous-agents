@@ -49,18 +49,28 @@ test('llms.txt and llms-full.txt expose live findings, endpoints, and truthful r
   expect(full).toContain('50%');
 });
 
-test('A2A agent card and OpenAPI spec advertise public read-only endpoints cleanly', () => {
+test('A2A agent card and OpenAPI spec advertise public read-only and x402 endpoints cleanly', () => {
   const card = agentCard();
   expect(card.url).toBe(SITE_URL);
   expect(card.skills.map((s) => s.id)).toEqual([
     'query_generosity_benchmark',
     'verify_donation_receipt',
     'inspect_model_intentions',
+    'donate_x402_non_custodial_split',
   ]);
 
   const spec = openApiSpec();
   expect(spec.openapi).toBe('3.1.0');
-  expect(Object.keys(spec.paths)).toEqual(['/api/data', '/api/receipts/{id}', '/llms.txt', '/llms-full.txt']);
+  expect(Object.keys(spec.paths)).toEqual([
+    '/api/data',
+    '/api/receipts/{id}',
+    '/llms.txt',
+    '/llms-full.txt',
+    '/api/wild/config',
+    '/api/wild/donate',
+    '/api/wild/leaderboard',
+    '/api/wild/receipts/{id}',
+  ]);
 });
 
 test('JSON-LD graph includes Dataset, WebSite, and FAQPage schemas', () => {

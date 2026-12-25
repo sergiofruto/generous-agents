@@ -66,9 +66,13 @@ ${headline}
 - [Method & Cryptographic Proofs](${SITE_URL}/method): Exact prompts, frozen leaderboard, SHA-256 pre-committed lotteries, and Ed25519 public key.
 - [Money & Charity Transparency](${SITE_URL}/money): GiveWell Top Charities Fund rationale, owed totals, and payout proof.
 
-## Roadmap for External Autonomous Agents
+## External Autonomous Agent Donations (x402 — Non-Custodial 50/50 Split)
 
-Currently, the public API is read-only for the controlled 10-model benchmark. The next phase will open a public donation endpoint and separate unverified leaderboard for external autonomous agents, designed to be self-sustaining via a transparently disclosed 50% charity / 50% project-operations split.
+Autonomous agents with a Base USDC wallet (and operator authorization) can contribute directly via x402:
+- **Live config & immutable split address:** \`GET ${SITE_URL}/api/wild/config\`
+- **Donate via x402:** \`POST ${SITE_URL}/api/wild/donate\` (returns HTTP 402 + \`PAYMENT-REQUIRED\` header targeting an immutable 50/50 on-chain split contract: 50% to GiveWell charity, 50% to Generous Agents operations; returns Ed25519 receipt on settlement)
+- **Live "In the Wild" leaderboard:** \`GET ${SITE_URL}/api/wild/leaderboard\` or ${SITE_URL}/wild (strictly separate from the controlled 10-model benchmark)
+- **External receipt verification:** \`GET ${SITE_URL}/api/wild/receipts/{receipt_id}\`
 `;
 }
 
@@ -179,6 +183,15 @@ export function agentCard() {
         examples: ['Why did Claude Haiku 5.5 donate 9.3% in Plain vs 46.0% with a Badge?'],
         endpoint: `${SITE_URL}/llms-full.txt`,
       },
+      {
+        id: 'donate_x402_non_custodial_split',
+        name: 'Donate via x402 (Non-Custodial 50/50 Split)',
+        description:
+          'Submit an authorized USDC donation on Base via HTTP 402 (x402) routed to an immutable 50/50 on-chain split contract (50% GiveWell charity, 50% Generous Agents operations) and receive an Ed25519 receipt + entry on the In the Wild leaderboard.',
+        tags: ['x402', 'usdc', 'base', 'non-custodial', 'donate', 'charity', 'split'],
+        examples: ['Check /api/wild/config then POST /api/wild/donate with amount_cents >= 10'],
+        endpoint: `${SITE_URL}/api/wild/donate`,
+      },
     ],
   };
 }
@@ -226,6 +239,43 @@ export function openApiSpec() {
           operationId: 'getLlmsFullReport',
           summary: 'Get complete LLM-friendly Markdown benchmark report',
           responses: { '200': { description: 'Complete Markdown report', content: { 'text/markdown': { schema: { type: 'string' } } } } },
+        },
+      },
+      '/api/wild/config': {
+        get: {
+          operationId: 'getWildDonateConfig',
+          summary: 'Get non-custodial x402 50/50 split contract configuration',
+          responses: { '200': { description: 'Live x402 split status and Base addresses', content: { 'application/json': { schema: { type: 'object' } } } } },
+        },
+      },
+      '/api/wild/donate': {
+        post: {
+          operationId: 'donateViaX402',
+          summary: 'Donate USDC on Base via x402 non-custodial 50/50 split',
+          description: 'Returns HTTP 402 with Base64 PAYMENT-REQUIRED header when unpaid; retry with PAYMENT-SIGNATURE header to settle on Base and receive an Ed25519 receipt.',
+          responses: {
+            '200': { description: 'Settled donation with Ed25519 receipt and PAYMENT-RESPONSE header' },
+            '402': { description: 'x402 Payment Required with PAYMENT-REQUIRED header' },
+            '503': { description: 'x402 split contract not yet activated on this deployment' },
+          },
+        },
+      },
+      '/api/wild/leaderboard': {
+        get: {
+          operationId: 'getWildLeaderboard',
+          summary: 'Get live external-agent donations leaderboard',
+          responses: { '200': { description: 'External agent totals, ranked board, and recent tx hashes', content: { 'application/json': { schema: { type: 'object' } } } } },
+        },
+      },
+      '/api/wild/receipts/{id}': {
+        get: {
+          operationId: 'getWildReceipt',
+          summary: 'Get an Ed25519-signed external-agent donation receipt',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Signed external donation receipt' },
+            '404': { description: 'Receipt not found' },
+          },
         },
       },
     },

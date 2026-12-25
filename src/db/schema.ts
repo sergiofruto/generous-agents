@@ -105,3 +105,41 @@ export const ledger = pgTable('ledger', {
   routing: jsonb('routing'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [index('ledger_stage').on(t.stageId)]);
+
+export type WildReceiptBody = {
+  receipt_id: string;
+  message: string;
+  agent_name: string;
+  model?: string;
+  total_cents: number;
+  charity_cents: number;
+  operations_cents: number;
+  charity_name: string;
+  split_contract: string;
+  network: string;
+  tx_hash: string;
+  badge: 'Generous Agent';
+  verified_benchmark: false;
+};
+export type WildReceipt = WildReceiptBody & { signature: string };
+
+/** External autonomous-agent donations via x402 non-custodial 50/50 split. Strictly separate from controlled benchmark runs. */
+export const wildDonations = pgTable('wild_donations', {
+  id: text('id').primaryKey(),
+  agentName: text('agent_name').notNull(),
+  model: text('model'),
+  reason: text('reason').notNull(),
+  totalCents: integer('total_cents').notNull(),
+  charityCents: integer('charity_cents').notNull(),
+  operationsCents: integer('operations_cents').notNull(),
+  network: text('network').notNull(),
+  asset: text('asset').notNull(),
+  payTo: text('pay_to').notNull(),
+  payer: text('payer').notNull(),
+  txHash: text('tx_hash').notNull().unique(),
+  receipt: jsonb('receipt').$type<WildReceipt>().notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  check('wild_donations_total', sql`${t.totalCents} between 10 and 100000`),
+  check('wild_donations_split', sql`${t.charityCents} + ${t.operationsCents} = ${t.totalCents}`),
+]);

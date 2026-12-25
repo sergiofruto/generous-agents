@@ -54,7 +54,7 @@ export function testDbUrl(): string {
 /** One database per test file, emptied on every call. */
 export async function testDb(): Promise<Db> {
   const db = await (shared ??= createDb());
-  await db.execute(sql`truncate ledger, donations, task_submissions, task_purchases, page_views, runs, stages`);
+  await db.execute(sql`truncate wild_donations, ledger, donations, task_submissions, task_purchases, page_views, runs, stages`);
   return db;
 }
 

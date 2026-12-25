@@ -17,7 +17,7 @@ const config: NextConfig = {
   async headers() {
     return [
       {
-        source: '/(|leaderboard|intentions|method|money)',
+        source: '/(|leaderboard|wild|intentions|method|money)',
         headers: [{ key: 'Link', value: DISCOVERY_LINKS }],
       },
     ];
