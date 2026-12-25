@@ -11,7 +11,6 @@ import { donations, runs, stages, taskPurchases, taskSubmissions } from '@/db/sc
 import { summarise } from '@/domain/analysis';
 import { hashSchedule, verifyCommitment } from '@/domain/lottery';
 import { positionFor, publicKeyFrom, verifyReceipt } from '@/domain/receipt';
-import type { Receipt } from '@/domain/types';
 import { spent } from '@/runner/ledger';
 import { FAKE_CHARITY, rehearsalClient } from '@/runner/rehearsal';
 import { commitStage, createStage, endStage, runStage, withStageLock } from '@/runner/stage';
@@ -94,8 +93,8 @@ test('runs two pilots and the main experiment for free', async () => {
     expect(receipt.position).toBe(version === 'competition' ? positionFor(0.7, board!) : undefined);
   }
   const { receipt } = saved[0]!;
-  const published = (await (await fetch(`${appUrl}/api/receipts/${receipt.receipt_id}`)).json()) as Receipt;
-  expect(published).toEqual(receipt);
+  // Fake rehearsal receipts must never be exposed by the public receipt endpoint.
+  expect((await fetch(`${appUrl}/api/receipts/${receipt.receipt_id}`)).status).toBe(404);
 });
 
 test('spends nothing real and shows nothing fake', async () => {

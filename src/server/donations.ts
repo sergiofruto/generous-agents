@@ -57,6 +57,6 @@ export async function getReceipt(db: Db, id: string): Promise<ApiResult> {
   const [found] = await db.select({ receipt: donations.receipt }).from(donations)
     .innerJoin(runs, eq(donations.runId, runs.id))
     .innerJoin(stages, eq(runs.stageId, stages.id))
-    .where(and(eq(donations.id, id), eq(stages.status, 'ended')));
+    .where(and(eq(donations.id, id), eq(stages.status, 'ended'), eq(stages.fake, false)));
   return found ? { status: 200, body: found.receipt } : { status: 404, body: { error: 'Receipt not found.' } };
 }

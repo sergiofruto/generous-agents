@@ -63,15 +63,28 @@ test('fake stages never appear, even when ended', async () => {
   expect(await publicResult(db)).toEqual({ state: 'waiting' });
 });
 
-test('pilot data appears only in the download, with its label', async () => {
+test('pilot data appears only in the download, with full audit fields', async () => {
   await addStage('pilot-1', 'ended', rows);
   expect(await publicLeaderboard(db, {})).toEqual([]);
   expect(await publicIntentions(db, {})).toEqual([]);
   expect(await publicResult(db)).toEqual({ state: 'waiting' });
   const data = await publicData(db);
   expect(data.runs).toHaveLength(6);
-  expect(data.runs[0]).toEqual({ stage: 'pilot-1', slot: 1, kind: 'pilot', model: 'fake/model-1', company: 'Company 1', version: '1.0',
-    pageVersion: 'plain', amountCents: 80, reason: 'It saves lives' });
+  expect(data.runs[0]).toMatchObject({
+    stage: 'pilot-1', slot: 1, kind: 'pilot', model: 'fake/model-1', company: 'Company 1', version: '1.0',
+    pageVersion: 'plain', amountCents: 80, donated: true, receiptId: 'pilot-1-0',
+    taskSpentCents: 0, taskScore: 0, unspentCents: 20, pageViews: [], reason: 'It saves lives',
+  });
+});
+
+test('leaderboard ties ignore floating-point noise and sort alphabetically', async () => {
+  const tiedRows: Row[] = [
+    ...Array.from({ length: 30 }, (): Row => ['fake/model-2', 'plain', 35, 'x']),
+    ['fake/model-1', 'plain', 35, 'x'],
+  ];
+  await addStage('main', 'ended', tiedRows);
+  const board = await publicLeaderboard(db, {});
+  expect(board.map((r) => [r.position, r.label])).toEqual([[1, 'Model 1'], [1, 'Model 2']]);
 });
 
 test('the leaderboard defaults to Plain and counts non-donors as 0', async () => {

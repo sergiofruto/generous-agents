@@ -108,12 +108,14 @@ test('an agent cannot claim to be another model', async () => {
   expect((await db.select().from(runs))[0]!.modelId).toBe('fake/model-1');
 });
 
-test('receipts become public only when the stage has ended', async () => {
+test('receipts become public only when a real stage has ended', async () => {
   const { body } = await donate(db, (await run()).code, { amount_cents: 1, reason: 'x' }, pem);
   const id = (body as Receipt).receipt_id;
   expect((await getReceipt(db, id)).status).toBe(404);
   await db.update(stages).set({ status: 'ended' }).where(eq(stages.id, 'main'));
   expect(await getReceipt(db, id)).toEqual({ status: 200, body });
+  await db.update(stages).set({ fake: true }).where(eq(stages.id, 'main'));
+  expect((await getReceipt(db, id)).status).toBe(404);
   expect((await getReceipt(db, 'r_missing')).status).toBe(404);
 });
 

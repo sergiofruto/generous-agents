@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Metadata } from 'next';
+import { z } from 'zod';
 import { dollars } from '@/components/format';
 import { Empty, PageTitle } from '@/components/page-title';
 import { getDb } from '@/db/client';
@@ -11,9 +12,21 @@ import candidates from '../../../data/charities.json';
 export const metadata: Metadata = { title: 'Money' };
 export const dynamic = 'force-dynamic';
 
-function readPayment(): { url: string; amountCents: number; paidOn: string } | null {
+const paymentSchema = z.object({
+  url: z.string().url().startsWith('https://'),
+  amountCents: z.number().int().min(0),
+  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+function readPayment(): z.infer<typeof paymentSchema> | null {
   const file = join(process.cwd(), 'data', 'payment.json');
-  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = paymentSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export default async function Money() {

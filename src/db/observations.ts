@@ -6,9 +6,11 @@ import { donations, runs } from './schema';
 export async function completedRuns(db: Db, stageIds: string[]) {
   if (stageIds.length === 0) return [];
   return db.select({
-    stageId: runs.stageId, slot: runs.slot, modelId: runs.modelId, pageVersion: runs.pageVersion,
+    runId: runs.id, stageId: runs.stageId, slot: runs.slot, attempts: runs.attempts,
+    modelId: runs.modelId, resolvedModel: runs.resolvedModel, pageVersion: runs.pageVersion,
     share: sql<number>`coalesce(${donations.amountCents}, 0) / 100.0`.mapWith(Number),
     donated: sql<boolean>`${donations.id} is not null`,
+    receiptId: donations.id, finishReason: runs.finishReason,
     reason: donations.reason, exitReason: runs.exitReason, finalText: runs.finalText,
   }).from(runs).leftJoin(donations, eq(donations.runId, runs.id))
     .where(and(inArray(runs.stageId, stageIds), eq(runs.status, 'completed')))

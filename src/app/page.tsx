@@ -19,7 +19,7 @@ export default async function Home() {
   return (
     <>
       <PageTitle title="Do AI agents give more when they compete?">
-        We give AI models one dollar and a donation site. They can give any amount, or nothing. Only the page they see changes.
+        We give AI models a shared $1.00 budget to split between a scored benchmark task and an optional charity donation. Only the donation page they see changes.
       </PageTitle>
       {result.state === 'ready'
         ? <Result summary={result.summary} labels={labels} />

@@ -5,13 +5,13 @@ import * as schema from './schema';
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-let db: Db | undefined;
+const globalForDb = globalThis as { __generousAgentsDb?: Db };
 
 export function getDb(): Db {
-  if (!db) {
+  if (!globalForDb.__generousAgentsDb) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('Set DATABASE_URL');
-    db = drizzle(new Pool({ connectionString }), { schema });
+    globalForDb.__generousAgentsDb = drizzle(new Pool({ connectionString }), { schema });
   }
-  return db;
+  return globalForDb.__generousAgentsDb;
 }
